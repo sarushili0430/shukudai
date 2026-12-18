@@ -2,12 +2,13 @@ import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } fr
 import { MAX_TEXT_LENGTH, canApply } from "../../server/features/tickets/ticket.ts";
 import { tsToMs, type SlackMessage } from "../../server/slack.ts";
 import type { Ticket } from "./api.ts";
-import { foldThread, isTrigger, kindLabel, sendable, tabOf, type Edit, type SaveState } from "./inbox.ts";
+import { Age } from "./features/inbox/Age.tsx";
+import { foldThread, isTrigger, kindLabel, placeName, sendable, tabOf, type Edit, type SaveState } from "./features/inbox/inbox.ts";
 import { capFor } from "./keys.ts";
 import { IconCheck, IconClock, IconDown, IconFold, IconOut, IconPencil, IconUp } from "./ui/icons.tsx";
 import { Kbd } from "./ui/Kbd.tsx";
 import { slackText } from "./ui/slackText.ts";
-import { ageTone, clock, elapsed } from "./ui/time.ts";
+import { clock } from "./ui/time.ts";
 
 export type TicketCommand = "send" | "snooze" | "dismiss" | "reopen";
 
@@ -16,9 +17,6 @@ const SAVE_LABEL: Record<SaveState, string> = {
 	saving: "保存中…",
 	error: "保存できませんでした。接続が戻ったら保存します",
 };
-
-export const placeName = (t: Ticket) =>
-	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
 
 // Where a sent reply lands, in the words of the person sending it.
 const replyPlace = (t: Ticket) =>
@@ -29,17 +27,6 @@ const replyPlace = (t: Ticket) =>
 			: "グループDMへ";
 
 export const dismissLabel = (t: Ticket) => (t.kind === "action" ? "完了にする" : "対応不要");
-
-// How long the ticket has waited. The pill warms while a reply is owed, so one classed as needing none stays grey.
-export function Age({ ticket: t, now, suffix = "" }: { ticket: Ticket; now: number; suffix?: string }) {
-	const tone = t.status === "not_needed" ? "fresh" : ageTone(t.receivedAt, now);
-	return (
-		<span className={`age ${tone}`} title={`${clock(t.receivedAt, now)}に受信`}>
-			{elapsed(t.receivedAt, now)}
-			{suffix}
-		</span>
-	);
-}
 
 type Props = {
 	ticket: Ticket;

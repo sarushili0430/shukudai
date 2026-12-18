@@ -1,4 +1,4 @@
-import { TABS, type Tab } from "./inbox.ts";
+import { TABS, type Tab } from "./features/inbox/inbox.ts";
 
 export type Command =
 	| { type: "move"; step: 1 | -1 }

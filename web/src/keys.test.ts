@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TABS } from "./inbox.ts";
+import { TABS } from "./features/inbox/inbox.ts";
 import { SHORTCUTS, capFor, commandFor, type Press } from "./keys.ts";
 
 const press = (key: string, over: Partial<Press> = {}): Press => ({

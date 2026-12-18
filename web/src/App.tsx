@@ -1,37 +1,34 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { canApply, type TicketId } from "../../server/features/tickets/ticket.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
+import { Empty } from "./features/inbox/Empty.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
 	clearedToday,
 	countsFor,
 	groupsFor,
-	inboxZero,
 	isBusy,
-	nextWake,
 	reduce,
 	resolveSelection,
 	sendResult,
 	sendable,
 	shownDraft,
 	tabOf,
-	triggerText,
 	undoLabel,
-	type Group,
 	type Inbox,
 	type InboxEvent,
-	type InboxZero,
 	type Selection,
 	type Tab,
-} from "./inbox.ts";
+} from "./features/inbox/inbox.ts";
+import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
+import { TicketList } from "./features/inbox/TicketList.tsx";
 import { capFor, commandFor, type Command } from "./keys.ts";
 import { KeysDialog, SnoozeDialog } from "./overlays.tsx";
-import { Age, Reader, placeName, type TicketCommand } from "./Reader.tsx";
-import { Hanamaru, IconAlert, IconClock, IconSync } from "./ui/icons.tsx";
+import { Reader, type TicketCommand } from "./Reader.tsx";
+import { IconAlert } from "./ui/icons.tsx";
 import { Kbd } from "./ui/Kbd.tsx";
-import { slackText } from "./ui/slackText.ts";
-import { clock, elapsed } from "./ui/time.ts";
+import { clock } from "./ui/time.ts";
 import { Toast, type ToastState } from "./ui/Toast.tsx";
 
 type Action =
@@ -73,11 +70,6 @@ function doneMessage(t: Ticket, a: Action, now: number): string {
 
 const SAVE_DELAY_MS = 800;
 const TOAST_MS = 7000;
-
-function doneLabel(t: Ticket): string {
-	if (t.status === "dismissed") return t.kind === "action" ? "完了にした" : "対応不要にした";
-	return t.status === "sent" ? "送信済み" : "Slackで返信済み";
-}
 
 function syncFailure(status: Status | null): string | null {
 	if (!status || status.consecutiveFailures === 0) return null;
@@ -571,156 +563,5 @@ export function App() {
 				/>
 			)}
 		</div>
-	);
-}
-
-function SyncFoot(props: { status: Status | null; now: number; cleared: number; failing: boolean; onSync: () => void }) {
-	const { status, now } = props;
-	const running = status?.running === true;
-	return (
-		<footer className={props.failing ? "side-foot failing" : "side-foot"}>
-			<p className="foot-lines">
-				{props.cleared > 0 && (
-					<span className="cleared">
-						今日 <strong>{props.cleared}</strong>件 片付けました
-					</span>
-				)}
-				<span className="last-sync">
-					{running
-						? "同期中…"
-						: status?.lastSuccessAt
-							? `最終同期 ${clock(status.lastSuccessAt, now)}（${elapsed(status.lastSuccessAt, now)}前）`
-							: "まだ同期していません"}
-				</span>
-			</p>
-			<button
-				className="icon-button sync"
-				aria-label="今すぐ同期"
-				title="今すぐ同期"
-				onClick={props.onSync}
-				aria-busy={running || undefined}
-			>
-				<IconSync />
-			</button>
-		</footer>
-	);
-}
-
-function TicketList(props: {
-	listRef: RefObject<HTMLElement | null>;
-	groups: Group[];
-	placeholder: string | null;
-	failed: boolean;
-	selectedId: TicketId | null;
-	now: number;
-	tab: Tab;
-	me: string | null;
-	onSelect: (t: Ticket) => void;
-}) {
-	return (
-		<section className="list" aria-label="チケット一覧" ref={props.listRef} tabIndex={-1}>
-			{props.placeholder !== null && <p className={props.failed ? "error" : "loading"}>{props.placeholder}</p>}
-			{props.placeholder === null && props.groups.every((g) => g.tickets.length === 0) && (
-				<p className="list-empty">{EMPTY_LIST[props.tab]}</p>
-			)}
-			{props.groups
-				.filter((g) => g.tickets.length > 0)
-				.map((g) => (
-					<div key={g.label || "all"} className="group">
-						{g.label && (
-							<h2 className="group-label">
-								{g.label}
-								<span className="count">{g.tickets.length}</span>
-							</h2>
-						)}
-						<ul>
-							{g.tickets.map((t) => (
-								<li key={t.id}>
-									<button
-										className="row"
-										aria-current={props.selectedId === t.id ? "true" : undefined}
-										onClick={() => props.onSelect(t)}
-									>
-										<span className="row-head">
-											<span className="author">{t.authorName}</span>
-											<span className="place">{placeName(t)}</span>
-											{props.tab === "done" ? (
-												<span className="done-label">{doneLabel(t)}</span>
-											) : (
-												<Age ticket={t} now={props.now} />
-											)}
-										</span>
-										<span className="row-summary">{t.summary ?? slackText(triggerText(t), props.me)}</span>
-										{t.status === "sending" && <span className="row-note">送信中…</span>}
-										{t.status === "open" && t.lastError && <span className="row-note failed">送信できませんでした</span>}
-										{t.status === "snoozed" && t.snoozeUntil && (
-											<span className="row-note">
-												<IconClock />
-												{clock(t.snoozeUntil, props.now)}に戻ります
-											</span>
-										)}
-									</button>
-								</li>
-							))}
-						</ul>
-					</div>
-				))}
-		</section>
-	);
-}
-
-// The list says the tab is empty. The reading column says what the tab is for.
-const EMPTY_LIST: Record<Tab, string> = {
-	todo: "未対応の宿題はありません",
-	snoozed: "スヌーズ中の宿題はありません",
-	not_needed: "不要に分類された宿題はありません",
-	done: "完了した宿題はまだありません",
-};
-
-const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
-	snoozed: "スヌーズした宿題は、戻る時間までここで待ちます。",
-	not_needed: "AIが返信は要らないと判断したメッセージは、ここに分けて置きます。",
-	done: "送信した返信と、対応不要・完了にした宿題がここに並びます。",
-};
-
-// An empty 未対応 that cannot be trusted yet, and what to say about it instead of the 花丸.
-const UNSURE: Record<Exclude<InboxZero, "clear">, { title: string; body: string }> = {
-	unsynced: { title: "まだ同期していません", body: "Slackで返信を待っているメンションとDMを集めて、ここに並べます。" },
-	failing: { title: "同期できていません", body: "未対応は0件ですが、新しいメンションやDMを取り込めていないかもしれません。" },
-};
-
-function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void }) {
-	const { tab, inbox, now } = props;
-	if (tab !== "todo") {
-		return (
-			<section className="reader empty">
-				<p>{EMPTY_TAB[tab]}</p>
-			</section>
-		);
-	}
-	const zero = inboxZero(inbox.status);
-	if (zero !== "clear") {
-		const running = inbox.status?.running === true;
-		return (
-			<section className="reader empty">
-				<p className="empty-title">{UNSURE[zero].title}</p>
-				<p>{UNSURE[zero].body}</p>
-				<button className="primary" onClick={props.onSync} aria-busy={running || undefined}>
-					{running ? "同期中…" : "今すぐ同期"}
-				</button>
-			</section>
-		);
-	}
-	const wake = nextWake(inbox.tickets ?? []);
-	return (
-		<section className="reader empty zero">
-			<Hanamaru />
-			<p className="empty-title">宿題、ぜんぶ終わり。</p>
-			<p>
-				{wake
-					? `スヌーズ中の${wake.count}件は、${clock(wake.at, now)}から戻ってきます。`
-					: "返信を待っているメンションとDMはありません。"}
-			</p>
-		</section>
 	);
 }

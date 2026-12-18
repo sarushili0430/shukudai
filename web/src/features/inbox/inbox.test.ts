@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_TEXT_LENGTH, TICKET_KINDS, TICKET_STATUSES, parseTicketId, type Ticket } from "../../server/features/tickets/ticket.ts";
-import { parseChannelId, parseSlackTs, parseUserId } from "../../server/slack.ts";
-import type { Status } from "./api.ts";
+import { MAX_TEXT_LENGTH, TICKET_KINDS, TICKET_STATUSES, parseTicketId, type Ticket } from "../../../../server/features/tickets/ticket.ts";
+import { parseChannelId, parseSlackTs, parseUserId } from "../../../../server/slack.ts";
+import type { Status } from "../../api.ts";
 import {
 	EMPTY_INBOX,
 	TABS,

@@ -1,6 +1,6 @@
-import { MAX_TEXT_LENGTH, canApply, type Ticket, type TicketId, type TicketKind, type TicketStatus } from "../../server/features/tickets/ticket.ts";
-import { compareTs, type SlackMessage } from "../../server/slack.ts";
-import type { Status } from "./api.ts";
+import { MAX_TEXT_LENGTH, canApply, type Ticket, type TicketId, type TicketKind, type TicketStatus } from "../../../../server/features/tickets/ticket.ts";
+import { compareTs, type SlackMessage } from "../../../../server/slack.ts";
+import type { Status } from "../../api.ts";
 
 export type Tab = "todo" | "snoozed" | "not_needed" | "done";
 
@@ -34,6 +34,9 @@ const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: bo
 };
 
 export const kindLabel = (kind: TicketKind | null) => KIND_GROUPS[kind ?? "pending"].label;
+
+export const placeName = (t: Ticket) =>
+	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
 
 export type Group = { label: string; tickets: Ticket[] };
 
