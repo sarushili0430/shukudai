@@ -13,7 +13,7 @@ const envSchema = z.object({
 	SHUKUDAI_HOME: z.string().default(join(homedir(), ".shukudai")),
 	SHUKUDAI_DB: z.string().optional(),
 	SHUKUDAI_MODEL: z.string().default("sonnet"),
-	SHUKUDAI_MODEL_COLLECT: z.string().optional(),
+	SHUKUDAI_MODEL_COLLECT: z.string().default("haiku"),
 	SHUKUDAI_MODEL_DRAFT: z.string().optional(),
 	SHUKUDAI_MODEL_SEND: z.string().optional(),
 	SHUKUDAI_INTERVAL_MIN: z.coerce.number().positive().default(10),
@@ -41,7 +41,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 			cwd: join(e.SHUKUDAI_HOME, "claude-cwd"),
 			promptsDir: join(REPO, "prompts"),
 			models: {
-				collect: e.SHUKUDAI_MODEL_COLLECT ?? e.SHUKUDAI_MODEL,
+				collect: e.SHUKUDAI_MODEL_COLLECT,
 				draft: e.SHUKUDAI_MODEL_DRAFT ?? e.SHUKUDAI_MODEL,
 				send: e.SHUKUDAI_MODEL_SEND ?? e.SHUKUDAI_MODEL,
 			},
