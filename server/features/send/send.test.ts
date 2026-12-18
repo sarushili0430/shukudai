@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PostTarget } from "../../claude/runner.ts";
-import { runSync } from "../../jobs/sync.ts";
 import { parseChannelId, parseSlackTs, parseUserId } from "../../slack.ts";
 import { ME, harness } from "../../testkit.ts";
+import { runSync } from "../sync/sync.ts";
 import { getTicket } from "../tickets/store.ts";
 import { afterCheck, afterPost, performSend, reconcileSending, sameText, startSend } from "./send.ts";
 

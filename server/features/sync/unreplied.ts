@@ -1,6 +1,4 @@
-import type { ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../claude/schemas.ts";
-import type { ExistingTickets } from "../features/tickets/store.ts";
-import { conversationKey, replyTarget, ticketKey, type Ticket, type TicketId } from "../features/tickets/ticket.ts";
+import type { ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../../claude/schemas.ts";
 import {
 	CHANNEL_KINDS,
 	compareTs,
@@ -10,7 +8,9 @@ import {
 	type SlackMessage,
 	type SlackTs,
 	type UserId,
-} from "../slack.ts";
+} from "../../slack.ts";
+import type { ExistingTickets } from "../tickets/store.ts";
+import { conversationKey, replyTarget, ticketKey, type Ticket, type TicketId } from "../tickets/ticket.ts";
 
 // Where each collected message went. Every hit of a sync gets exactly one.
 export const FATES = [

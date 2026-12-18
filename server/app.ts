@@ -1,10 +1,11 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import type { ClaudeRunner } from "./claude/runner.ts";
-import { myUserId, recentRuns, type Db, type SyncRun } from "./db.ts";
+import type { Db } from "./db.ts";
 import { sendRoutes } from "./features/send/routes.ts";
+import { syncRoutes } from "./features/sync/routes.ts";
+import type { Syncer } from "./features/sync/sync.ts";
 import { ticketRoutes } from "./features/tickets/routes.ts";
-import type { Syncer } from "./jobs/sync.ts";
 
 export type AppDeps = {
 	db: Db;
@@ -18,28 +19,7 @@ export type AppDeps = {
 	intervalMs: number;
 };
 
-export type SyncHealth = {
-	running: boolean;
-	lastSuccessAt: number | null;
-	lastRun: SyncRun | null;
-	// Failed runs since the last success. The header turns red when this is above zero.
-	consecutiveFailures: number;
-};
-
-export function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHealth {
-	const finished = runs.filter((r) => r.status !== "running");
-	const lastOk = finished.find((r) => r.status === "ok");
-	const failures = lastOk ? finished.indexOf(lastOk) : finished.length;
-	return {
-		running,
-		lastSuccessAt: lastOk ? (lastOk.finishedAt ?? lastOk.startedAt) : null,
-		lastRun: finished[0] ?? null,
-		consecutiveFailures: failures,
-	};
-}
-
 export function createApp(deps: AppDeps) {
-	const { db, syncer } = deps;
 	const app = new Hono();
 
 	app.use("*", async (c, next) => {
@@ -57,21 +37,7 @@ export function createApp(deps: AppDeps) {
 
 	app.route("/", ticketRoutes(deps));
 	app.route("/", sendRoutes(deps));
-
-	app.get("/api/status", (c) =>
-		c.json({
-			...syncHealth(recentRuns(db), syncer.running()),
-			myUserId: myUserId(db),
-			mode: deps.mode,
-			intervalMs: deps.intervalMs,
-		}),
-	);
-
-	app.post("/api/sync", (c) => {
-		const run = syncer.trigger();
-		run?.catch((err) => console.error("sync failed", err));
-		return c.json({ started: run !== null }, 202);
-	});
+	app.route("/", syncRoutes(deps));
 
 	if (deps.staticRoot) {
 		app.use("/*", serveStatic({ root: deps.staticRoot }));

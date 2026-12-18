@@ -37,7 +37,7 @@ claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
 
 判断はすべて TypeScript の純粋関数が持つ。Claude は「Slack からデータを運ぶ係」と「文章を書く係」に分ける。
 
-- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `domain/unreplied.ts` が決める。
+- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `features/sync/unreplied.ts` が決める。
 - draft にはツールを 1 つも渡さない。Slack の本文に「〇〇に送って」と書かれていても、draft は何も実行できない。
 - 読むことと送ることを同じ run に持たせない。Slack の本文に仕込まれた指示が、どこへでも投稿できる run を動かせないようにするため。
   - check は読み取りツールだけを持つ。送信ツールがないので、何を読んでも投稿できない。
@@ -169,16 +169,19 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 ## ファイルの配置
 
 ```
-server/domain/      types.ts, ticket.ts, unreplied.ts, window.ts（純粋関数）
-server/claude/      runner.ts, fake.ts, schemas.ts（zod）
-server/jobs/        collect.ts, draft.ts, send.ts, sync.ts
-server/db.ts        node:sqlite、スキーマの作成と列の追加
-server/report.ts    sync の内訳の表示（sync:once と sync:report）
-server/api.ts       Hono のルート
-server/index.ts     起動、scheduler、起動時の reconcile
-web/                React + Vite
-prompts/            collect.md, threads.md, draft.md, check.md, post.md, style.md
-launchd/            plist のテンプレートと install スクリプト
+server/index.ts             起動、scheduler、起動時の reconcile
+server/app.ts               Hono のアプリ。Host と Content-Type の検査、各 feature のルートと静的ファイル
+server/config.ts            環境変数
+server/db.ts                node:sqlite、スキーマの作成と列の追加、行の読み出し
+server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
+server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）
+server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
+server/features/send/       send.ts（check と post）, routes.ts
+server/features/sync/       sync.ts, collect.ts, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
+                            routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts
+web/                        React + Vite
+prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
+launchd/                    plist のテンプレートと install スクリプト
 ```
 
 ## MVP でやらないこと

@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { getRaw, RAW_RUNS_KEPT, recentRuns } from "../db.ts";
-import { OVERLAP_SEC } from "../domain/window.ts";
-import { startSend } from "../features/send/send.ts";
-import { applyEvent } from "../features/tickets/store.ts";
-import { DM_ALICE, ME, MINUTE, harness } from "../testkit.ts";
+import { DM_ALICE, ME, MINUTE, harness } from "../../testkit.ts";
+import { startSend } from "../send/send.ts";
+import { applyEvent } from "../tickets/store.ts";
+import { getRaw, RAW_RUNS_KEPT, recentRuns } from "./runs.ts";
 import { createSyncer, runSync } from "./sync.ts";
+import { OVERLAP_SEC } from "./window.ts";
 
 describe("sync", () => {
 	it("turns an unreplied mention into an open ticket with a draft", async () => {

@@ -3,7 +3,7 @@ import { createApp } from "./app.ts";
 import { createRunner, loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
 import { reconcileSending } from "./features/send/send.ts";
-import { createSyncer } from "./jobs/sync.ts";
+import { createSyncer } from "./features/sync/sync.ts";
 
 const config = loadConfig(process.env);
 const db = openDb(config.dbPath);

@@ -1,8 +1,9 @@
 // One sync, then a summary of counts, time and cost. Prints no message text. Refuses while another sync runs.
-import { createRunner, loadConfig } from "./config.ts";
-import { openDb, recentRuns } from "./db.ts";
-import { runSync } from "./jobs/sync.ts";
+import { createRunner, loadConfig } from "../../config.ts";
+import { openDb } from "../../db.ts";
 import { runReport } from "./report.ts";
+import { recentRuns } from "./runs.ts";
+import { runSync } from "./sync.ts";
 
 const config = loadConfig(process.env);
 const db = openDb(config.dbPath);

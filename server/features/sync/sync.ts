@@ -1,4 +1,8 @@
-import type { ClaudeRunner } from "../claude/runner.ts";
+import type { ClaudeRunner } from "../../claude/runner.ts";
+import type { Db } from "../../db.ts";
+import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
+import { collect } from "./collect.ts";
+import { draftPending } from "./draft.ts";
 import {
 	failRun,
 	recordCollectFailure,
@@ -8,13 +12,9 @@ import {
 	recordSnoozesExpired,
 	startSyncRun,
 	syncLockHolder,
-	type Db,
-} from "../db.ts";
-import { applyEvent, ticketsWithStatus } from "../features/tickets/store.ts";
-import { breakdown } from "../domain/unreplied.ts";
-import { clampSearchedUntil, searchWindow, type SearchWindow } from "../domain/window.ts";
-import { collect } from "./collect.ts";
-import { draftPending } from "./draft.ts";
+} from "./runs.ts";
+import { breakdown } from "./unreplied.ts";
+import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
 
 // syncTimeoutMs: an unfinished run older than this no longer holds the lock, even if its process lives.
 export type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number };

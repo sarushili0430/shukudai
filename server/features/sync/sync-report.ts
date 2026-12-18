@@ -1,8 +1,9 @@
 // Where a sync run's messages went: the latest finished run, or the run id given as the first argument.
 // Prints counts, times and costs only, never message text.
-import { loadConfig } from "./config.ts";
-import { openDb, recentRuns } from "./db.ts";
+import { loadConfig } from "../../config.ts";
+import { openDb } from "../../db.ts";
 import { runReport } from "./report.ts";
+import { recentRuns } from "./runs.ts";
 
 const config = loadConfig(process.env);
 const db = openDb(config.dbPath);

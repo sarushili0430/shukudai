@@ -1,4 +1,4 @@
-import type { SyncHealth } from "../../server/app.ts";
+import type { SyncHealth } from "../../server/features/sync/routes.ts";
 import type { Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
 
 export type { Ticket };

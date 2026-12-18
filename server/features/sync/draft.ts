@@ -1,7 +1,7 @@
-import type { ClaudeRunner } from "../claude/runner.ts";
-import type { Db } from "../db.ts";
-import { applyEvent, ticketsWithStatus } from "../features/tickets/store.ts";
-import type { UserId } from "../slack.ts";
+import type { ClaudeRunner } from "../../claude/runner.ts";
+import type { Db } from "../../db.ts";
+import type { UserId } from "../../slack.ts";
+import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
 
 // Keeps one claude -p prompt to a size the model handles well.
 const CHUNK = 10;
