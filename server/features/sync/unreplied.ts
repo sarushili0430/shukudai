@@ -10,7 +10,7 @@ import {
 	type UserId,
 } from "../../slack.ts";
 import type { ExistingTickets } from "../tickets/store.ts";
-import { conversationKey, replyTarget, ticketKey, type Ticket, type TicketId } from "../tickets/ticket.ts";
+import { conversationKey, replyTarget, targetKey, ticketKey, type Located, type TicketId } from "../tickets/ticket.ts";
 
 // Where each collected message went. Every hit of a sync gets exactly one.
 export const FATES = [
@@ -41,8 +41,6 @@ export function breakdown(fates: readonly HitFate[]): Breakdown {
 	}
 	return out;
 }
-
-type Located = Pick<Ticket, "channelId" | "channelKind" | "threadTs" | "triggerTs">;
 
 const located = (h: SearchHit): Located => ({
 	channelId: h.channelId,
@@ -147,8 +145,6 @@ export type CollectedItem = {
 
 export type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
 
-const readKey = (r: { channelId: string; threadTs: string | null }) => `${r.channelId}/${r.threadTs ?? ""}`;
-
 const byTs = (messages: readonly SlackMessage[]) => [...messages].sort((a, b) => compareTs(a.ts, b.ts));
 
 // Decides the candidates once their conversations are read: one ticket per conversation, anchored at its
@@ -158,7 +154,7 @@ export function planTickets(
 	reads: readonly ConversationRead[],
 	me: UserId,
 ): { planned: PlannedTicket[]; fates: HitFate[] } {
-	const contexts = new Map(reads.map((r) => [readKey(r), byTs(r.messages)]));
+	const contexts = new Map(reads.map((r) => [targetKey(r), byTs(r.messages)]));
 	const fates: HitFate[] = [];
 	const anchors = new Map<string, PlannedTicket>();
 	const unreplied: { hit: SearchHit; key: string }[] = [];

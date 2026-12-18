@@ -1,6 +1,6 @@
 // A sync run as counts, times, costs and tokens. Never message text.
 import type { Db } from "../../db.ts";
-import { CHANNEL_KINDS } from "../../slack.ts";
+import { CHANNEL_KINDS, type ChannelKind } from "../../slack.ts";
 import type { CollectTrace } from "./collect.ts";
 import { getRaw, type SyncRun } from "./runs.ts";
 import { FATES, type Breakdown } from "./unreplied.ts";
@@ -13,7 +13,7 @@ const k = (tokens: number) => `${(tokens / 1000).toFixed(1)}k`;
 function fateTable(b: Breakdown): string[] {
 	const header = ["fate", ...CHANNEL_KINDS, "total"];
 	const rows: (string | number)[][] = FATES.map((fate) => [fate, ...CHANNEL_KINDS.map((kind) => b.byKind[kind][fate]), b.byFate[fate]]);
-	const kindTotal = (kind: (typeof CHANNEL_KINDS)[number]) => FATES.reduce((sum, f) => sum + b.byKind[kind][f], 0);
+	const kindTotal = (kind: ChannelKind) => FATES.reduce((sum, f) => sum + b.byKind[kind][f], 0);
 	rows.push(["total", ...CHANNEL_KINDS.map(kindTotal), b.total]);
 	const width = header.map((h, i) => Math.max(h.length, ...rows.map((r) => String(r[i]).length)));
 	const line = (cells: (string | number)[]) =>

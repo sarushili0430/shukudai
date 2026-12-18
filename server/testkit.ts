@@ -1,7 +1,7 @@
 import { createFakeRunner, type FakeControls, type FakeMessage, type FakeSlack } from "./claude/fake.ts";
 import { openDb } from "./db.ts";
 import { ticketsWithStatus } from "./features/tickets/store.ts";
-import type { Ticket } from "./features/tickets/ticket.ts";
+import { TICKET_STATUSES, type Ticket } from "./features/tickets/ticket.ts";
 import { parseChannelId, parseSlackTs, parseUserId, type SlackTs } from "./slack.ts";
 
 export const ME = parseUserId("UME");
@@ -46,7 +46,7 @@ export function harness(controls: Partial<FakeControls> = {}) {
 	const reply = (to: { channelId: FakeMessage["channelId"]; threadTs: SlackTs | null }, text = "返信しました") =>
 		runner.append({ channelId: to.channelId, threadTs: to.threadTs, userId: ME, userName: "自分", text, isBot: false });
 
-	const all = (): Ticket[] => ticketsWithStatus(db, ["drafting", "open", "snoozed", "not_needed", "sending", "sent", "dismissed", "auto_done"]);
+	const all = (): Ticket[] => ticketsWithStatus(db, TICKET_STATUSES);
 
 	return {
 		db,

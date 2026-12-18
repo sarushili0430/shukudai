@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { tsToMs, type SlackMessage } from "../../../../server/slack.ts";
 import type { Ticket } from "../../api.ts";
 import { IconFold } from "../../ui/icons.tsx";
-import { slackText } from "../../ui/slackText.ts";
+import { MENTION_ME, slackText } from "../../ui/slackText.ts";
 import { clock } from "../../ui/time.ts";
 import { foldThread, isTrigger } from "../inbox/inbox.ts";
 
@@ -71,16 +71,14 @@ export function Thread({ ticket: t, me, now }: { ticket: Ticket; me: string | nu
 	);
 }
 
-const MENTION = "@自分";
-
 function withMentions(text: string): ReactNode {
-	const parts = text.split(MENTION);
+	const parts = text.split(MENTION_ME);
 	return parts.flatMap((part, i) =>
 		i === 0
 			? [part]
 			: [
 					<span key={i} className="mention">
-						{MENTION}
+						{MENTION_ME}
 					</span>,
 					part,
 				],

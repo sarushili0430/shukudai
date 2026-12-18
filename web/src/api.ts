@@ -1,9 +1,8 @@
 import type { SyncHealth } from "../../server/features/sync/routes.ts";
-import type { Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
+import type { SnoozePreset, Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
 
-export type { Ticket };
+export type { SnoozePreset, Ticket };
 export type Status = SyncHealth & { myUserId: string | null; mode: "real" | "fake"; intervalMs: number };
-export type SnoozePreset = "3h" | "tomorrow_morning";
 
 // A failed request. status is null when the server could not be reached; code is the server's {"error": ...}.
 class ApiError extends Error {

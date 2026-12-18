@@ -122,22 +122,23 @@ export const SYNC_OWNED: readonly TicketStatus[] = TRANSITIONS.replied_in_slack.
 // Statuses that claim a conversation, so a later message there does not open a second ticket.
 export const CLAIMS_CONVERSATION: readonly TicketStatus[] = ["drafting", "open", "snoozed", "sending"];
 
-type Located = Pick<Ticket, "channelId" | "channelKind" | "threadTs" | "triggerTs">;
+export type Located = Pick<Ticket, "channelId" | "channelKind" | "threadTs" | "triggerTs">;
+type ReplyTarget = { channelId: ChannelId; threadTs: SlackTs | null };
 
 // Channel messages are answered in their thread; DMs and group DMs inline unless already threaded.
-export function replyTarget(t: Located): { channelId: ChannelId; threadTs: SlackTs | null } {
+export function replyTarget(t: Located): ReplyTarget {
 	if (t.threadTs !== null) return { channelId: t.channelId, threadTs: t.threadTs };
 	return { channelId: t.channelId, threadTs: t.channelKind === "channel" ? t.triggerTs : null };
 }
 
-export function conversationKey(t: Located): string {
-	const { channelId, threadTs } = replyTarget(t);
-	return `${channelId}/${threadTs ?? ""}`;
-}
+export const targetKey = (t: ReplyTarget) => `${t.channelId}/${t.threadTs ?? ""}`;
+
+export const conversationKey = (t: Located) => targetKey(replyTarget(t));
 
 export const ticketKey = (t: { channelId: ChannelId; triggerTs: SlackTs }) => `${t.channelId}@${t.triggerTs}`;
 
-export type SnoozePreset = "3h" | "tomorrow_morning";
+export const SNOOZE_PRESETS = ["3h", "tomorrow_morning"] as const;
+export type SnoozePreset = (typeof SNOOZE_PRESETS)[number];
 
 export function snoozeUntil(preset: SnoozePreset, now: number): number {
 	if (preset === "3h") return now + 3 * 60 * 60 * 1000;
