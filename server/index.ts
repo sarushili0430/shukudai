@@ -1,5 +1,5 @@
 import { serve } from "@hono/node-server";
-import { createApp } from "./api.ts";
+import { createApp } from "./app.ts";
 import { createRunner, loadConfig } from "./config.ts";
 import { openDb } from "./db.ts";
 import { reconcileSending } from "./jobs/send.ts";

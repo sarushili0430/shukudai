@@ -1,19 +1,10 @@
 import { serveStatic } from "@hono/node-server/serve-static";
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { z } from "zod";
 import type { ClaudeRunner } from "./claude/runner.ts";
-import {
-	applyEvent,
-	getTicket,
-	listTickets,
-	myUserId,
-	recentRuns,
-	updateDraft,
-	type ApplyResult,
-	type Db,
-	type SyncRun,
-} from "./db.ts";
-import { MAX_TEXT_LENGTH, parseTicketId, snoozeUntil, type TicketEvent, type TicketId } from "./features/tickets/ticket.ts";
+import { myUserId, recentRuns, type Db, type SyncRun } from "./db.ts";
+import { body, respond, ticketId, ticketRoutes } from "./features/tickets/routes.ts";
+import { MAX_TEXT_LENGTH } from "./features/tickets/ticket.ts";
 import { performSend, startSend } from "./jobs/send.ts";
 import type { Syncer } from "./jobs/sync.ts";
 
@@ -50,26 +41,6 @@ export function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHeal
 }
 
 const sendBody = z.object({ text: z.string().max(MAX_TEXT_LENGTH).refine((s) => s.trim().length > 0, "empty") });
-const draftBody = z.object({ draft: z.string().max(MAX_TEXT_LENGTH) });
-const snoozeBody = z.object({ preset: z.enum(["3h", "tomorrow_morning"]) });
-
-function ticketId(c: Context): TicketId | null {
-	try {
-		return parseTicketId(c.req.param("id") ?? "");
-	} catch {
-		return null;
-	}
-}
-
-async function body<T>(c: Context, schema: z.ZodType<T>): Promise<T | null> {
-	const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
-	return parsed.success ? parsed.data : null;
-}
-
-function respond(c: Context, r: ApplyResult, okStatus: 200 | 202 = 200) {
-	if (r.ok) return c.json({ ticket: r.ticket }, okStatus);
-	return c.json({ error: r.reason }, r.reason === "not_found" ? 404 : 409);
-}
 
 export function createApp(deps: AppDeps) {
 	const { db, runner, syncer, now } = deps;
@@ -88,7 +59,7 @@ export function createApp(deps: AppDeps) {
 		await next();
 	});
 
-	app.get("/api/tickets", (c) => c.json({ tickets: listTickets(db) }));
+	app.route("/", ticketRoutes(deps));
 
 	app.get("/api/status", (c) =>
 		c.json({
@@ -105,16 +76,6 @@ export function createApp(deps: AppDeps) {
 		return c.json({ started: run !== null }, 202);
 	});
 
-	app.put("/api/tickets/:id/draft", async (c) => {
-		const id = ticketId(c);
-		const b = await body(c, draftBody);
-		if (!id || !b) return c.json({ error: "bad request" }, 400);
-		if (!updateDraft(db, id, b.draft, now())) {
-			return getTicket(db, id) ? c.json({ error: "not editable" }, 409) : c.json({ error: "not_found" }, 404);
-		}
-		return c.json({ ticket: getTicket(db, id) });
-	});
-
 	app.post("/api/tickets/:id/send", async (c) => {
 		const id = ticketId(c);
 		const b = await body(c, sendBody);
@@ -125,22 +86,6 @@ export function createApp(deps: AppDeps) {
 		}
 		return respond(c, started, 202);
 	});
-
-	app.post("/api/tickets/:id/snooze", async (c) => {
-		const id = ticketId(c);
-		const b = await body(c, snoozeBody);
-		if (!id || !b) return c.json({ error: "bad request" }, 400);
-		return respond(c, applyEvent(db, id, { type: "snooze", until: snoozeUntil(b.preset, now()) }, now()));
-	});
-
-	const simple = (path: string, event: TicketEvent) =>
-		app.post(`/api/tickets/:id/${path}`, (c) => {
-			const id = ticketId(c);
-			if (!id) return c.json({ error: "bad request" }, 400);
-			return respond(c, applyEvent(db, id, event, now()));
-		});
-	simple("dismiss", { type: "dismiss" });
-	simple("reopen", { type: "reopen" });
 
 	if (deps.staticRoot) {
 		app.use("/*", serveStatic({ root: deps.staticRoot }));

@@ -1,0 +1,177 @@
+import type { SQLInputValue } from "node:sqlite";
+import { numOrNull, sqlList, str, strOrNull, type Db, type Row } from "../../db.ts";
+import { parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage } from "../../slack.ts";
+import {
+	CLAIMS_CONVERSATION,
+	DRAFT_EDITABLE,
+	SYNC_OWNED,
+	TICKET_STATUSES,
+	conversationKey,
+	parseTicketId,
+	ticketKey,
+	transition,
+	type Ticket,
+	type TicketEvent,
+	type TicketId,
+	type TicketPatch,
+	type TicketStatus,
+} from "./ticket.ts";
+
+function rowToTicket(r: Row): Ticket {
+	return {
+		id: parseTicketId(str(r.id!)),
+		channelId: parseChannelId(str(r.channel_id!)),
+		channelName: str(r.channel_name!),
+		channelKind: str(r.channel_kind!) as Ticket["channelKind"],
+		triggerTs: parseSlackTs(str(r.trigger_ts!)),
+		threadTs: r.thread_ts === null ? null : parseSlackTs(str(r.thread_ts!)),
+		permalink: str(r.permalink!),
+		authorId: parseUserId(str(r.author_id!)),
+		authorName: str(r.author_name!),
+		receivedAt: Number(r.received_at),
+		context: JSON.parse(str(r.context_json!)) as SlackMessage[],
+		kind: strOrNull(r.kind!) as Ticket["kind"],
+		summary: strOrNull(r.summary!),
+		draft: strOrNull(r.draft!),
+		status: str(r.status!) as TicketStatus,
+		snoozeUntil: numOrNull(r.snooze_until!),
+		sentText: strOrNull(r.sent_text!),
+		sentTs: r.sent_ts === null ? null : parseSlackTs(str(r.sent_ts!)),
+		sendMismatch: Number(r.send_mismatch) === 1,
+		lastError: strOrNull(r.last_error!),
+		createdAt: Number(r.created_at),
+		updatedAt: Number(r.updated_at),
+	};
+}
+
+export function getTicket(db: Db, id: TicketId): Ticket | null {
+	const row = db.prepare("SELECT * FROM tickets WHERE id = ?").get(id) as Row | undefined;
+	return row ? rowToTicket(row) : null;
+}
+
+export function ticketsWithStatus(db: Db, statuses: readonly TicketStatus[]): Ticket[] {
+	const rows = db
+		.prepare(`SELECT * FROM tickets WHERE status IN (${statuses.map(() => "?").join(",")}) ORDER BY received_at`)
+		.all(...statuses) as Row[];
+	return rows.map(rowToTicket);
+}
+
+const TERMINAL = ["sent", "dismissed", "auto_done"] as const;
+
+// Every live ticket plus the most recent finished ones.
+export function listTickets(db: Db, finishedLimit = 100): Ticket[] {
+	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !(TERMINAL as readonly string[]).includes(s)));
+	const done = db
+		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(TERMINAL)}) ORDER BY updated_at DESC LIMIT ?`)
+		.all(finishedLimit) as Row[];
+	return [...live, ...done.map(rowToTicket)];
+}
+
+export type ExistingTickets = {
+	// ticketKey of every ticket ever created, whatever its status.
+	keys: ReadonlySet<string>;
+	// conversationKey of each ticket in CLAIMS_CONVERSATION, to the ticket that claims it.
+	claimed: ReadonlyMap<string, TicketId>;
+};
+
+export function existingTickets(db: Db): ExistingTickets {
+	const rows = db.prepare("SELECT id, channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all() as Row[];
+	const keys = new Set<string>();
+	const claimed = new Map<string, TicketId>();
+	for (const r of rows) {
+		const located = {
+			channelId: parseChannelId(str(r.channel_id!)),
+			channelKind: str(r.channel_kind!) as Ticket["channelKind"],
+			triggerTs: parseSlackTs(str(r.trigger_ts!)),
+			threadTs: r.thread_ts === null ? null : parseSlackTs(str(r.thread_ts!)),
+		};
+		keys.add(ticketKey(located));
+		if (CLAIMS_CONVERSATION.includes(str(r.status!) as TicketStatus)) {
+			claimed.set(conversationKey(located), parseTicketId(str(r.id!)));
+		}
+	}
+	return { keys, claimed };
+}
+
+export type NewTicket = Pick<
+	Ticket,
+	"channelId" | "channelName" | "channelKind" | "triggerTs" | "threadTs" | "permalink" | "authorId" | "authorName" | "context"
+>;
+
+// Returns false when (channel_id, trigger_ts) already exists, so a finished ticket never comes back.
+export function insertTicket(db: Db, id: TicketId, t: NewTicket, now: number): boolean {
+	const res = db
+		.prepare(
+			`INSERT INTO tickets (id, channel_id, channel_name, channel_kind, trigger_ts, thread_ts, permalink,
+				author_id, author_name, received_at, context_json, status, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'drafting', ?, ?)
+			ON CONFLICT (channel_id, trigger_ts) DO NOTHING`,
+		)
+		.run(
+			id,
+			t.channelId,
+			t.channelName,
+			t.channelKind,
+			t.triggerTs,
+			t.threadTs,
+			t.permalink,
+			t.authorId,
+			t.authorName,
+			tsToMs(t.triggerTs),
+			JSON.stringify(t.context),
+			now,
+			now,
+		);
+	return res.changes === 1;
+}
+
+const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
+	status: "status",
+	snoozeUntil: "snooze_until",
+	lastError: "last_error",
+	kind: "kind",
+	summary: "summary",
+	draft: "draft",
+	sentText: "sent_text",
+	sentTs: "sent_ts",
+	sendMismatch: "send_mismatch",
+};
+
+export type ApplyResult =
+	| { ok: true; ticket: Ticket }
+	| { ok: false; reason: "not_found" | "rejected" | "conflict" | "claimed" };
+
+// Compare-and-set: the UPDATE only lands if the status is still the one the transition was computed from.
+export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number): ApplyResult {
+	const current = getTicket(db, id);
+	if (!current) return { ok: false, reason: "not_found" };
+	const patch = transition(current.status, event);
+	if (!patch) return { ok: false, reason: "rejected" };
+	// One live ticket per conversation: a ticket coming back (reopen) yields to one that took its place.
+	if (!CLAIMS_CONVERSATION.includes(current.status) && CLAIMS_CONVERSATION.includes(patch.status)) {
+		const owner = existingTickets(db).claimed.get(conversationKey(current));
+		if (owner !== undefined && owner !== id) return { ok: false, reason: "claimed" };
+	}
+	const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as [keyof TicketPatch, unknown][];
+	const sets = entries.map(([k]) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
+	const values = entries.map(([, v]) => (typeof v === "boolean" ? Number(v) : v) as SQLInputValue);
+	const res = db
+		.prepare(`UPDATE tickets SET ${sets}, updated_at = ? WHERE id = ? AND status = ?`)
+		.run(...values, now, id, current.status);
+	if (res.changes !== 1) return { ok: false, reason: "conflict" };
+	return { ok: true, ticket: getTicket(db, id)! };
+}
+
+export function updateDraft(db: Db, id: TicketId, draft: string, now: number): boolean {
+	const editable = [...DRAFT_EDITABLE];
+	const res = db
+		.prepare(`UPDATE tickets SET draft = ?, updated_at = ? WHERE id = ? AND status IN (${editable.map(() => "?").join(",")})`)
+		.run(draft, now, id, ...editable);
+	return res.changes === 1;
+}
+
+export function updateContext(db: Db, id: TicketId, context: SlackMessage[], now: number): void {
+	db.prepare(
+		`UPDATE tickets SET context_json = ?, updated_at = ? WHERE id = ? AND status IN (${SYNC_OWNED.map(() => "?").join(",")})`,
+	).run(JSON.stringify(context), now, id, ...SYNC_OWNED);
+}

@@ -1,6 +1,7 @@
 import type { ClaudeRunner, PostTarget } from "../claude/runner.ts";
 import type { CheckResult, PostResult } from "../claude/schemas.ts";
-import { applyEvent, getTicket, myUserId, ticketsWithStatus, type ApplyResult, type Db } from "../db.ts";
+import { myUserId, type Db } from "../db.ts";
+import { applyEvent, getTicket, ticketsWithStatus, type ApplyResult } from "../features/tickets/store.ts";
 import { replyTarget, type TicketEvent, type TicketId } from "../features/tickets/ticket.ts";
 import { compareTs, type SlackTs, type UserId } from "../slack.ts";
 

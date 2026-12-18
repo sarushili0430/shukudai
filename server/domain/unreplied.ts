@@ -1,4 +1,5 @@
 import type { ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../claude/schemas.ts";
+import type { ExistingTickets } from "../features/tickets/store.ts";
 import { conversationKey, replyTarget, ticketKey, type Ticket, type TicketId } from "../features/tickets/ticket.ts";
 import {
 	CHANNEL_KINDS,
@@ -71,13 +72,6 @@ export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
 	}
 	return [...byKey.values()];
 }
-
-export type ExistingTickets = {
-	// ticketKey of every ticket ever created, whatever its status.
-	keys: ReadonlySet<string>;
-	// conversationKey of each ticket in CLAIMS_CONVERSATION, to the ticket that claims it.
-	claimed: ReadonlyMap<string, TicketId>;
-};
 
 export type Triage = {
 	settled: HitFate[];

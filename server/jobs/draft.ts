@@ -1,5 +1,6 @@
 import type { ClaudeRunner } from "../claude/runner.ts";
-import { applyEvent, ticketsWithStatus, type Db } from "../db.ts";
+import type { Db } from "../db.ts";
+import { applyEvent, ticketsWithStatus } from "../features/tickets/store.ts";
 import type { UserId } from "../slack.ts";
 
 // Keeps one claude -p prompt to a size the model handles well.

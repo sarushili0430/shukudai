@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApp } from "./api.ts";
-import { getTicket } from "./db.ts";
+import { createApp } from "./app.ts";
+import { getTicket } from "./features/tickets/store.ts";
 import { createSyncer, runSync } from "./jobs/sync.ts";
-import { ME, harness } from "./jobs/testkit.ts";
+import { ME, harness } from "./testkit.ts";
 
 async function setup(controls = {}) {
 	const h = harness({ sendDelayMs: 20, ...controls });

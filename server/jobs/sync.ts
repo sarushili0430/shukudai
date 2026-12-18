@@ -1,6 +1,5 @@
 import type { ClaudeRunner } from "../claude/runner.ts";
 import {
-	applyEvent,
 	failRun,
 	recordCollectFailure,
 	recordCollectSuccess,
@@ -9,9 +8,9 @@ import {
 	recordSnoozesExpired,
 	startSyncRun,
 	syncLockHolder,
-	ticketsWithStatus,
 	type Db,
 } from "../db.ts";
+import { applyEvent, ticketsWithStatus } from "../features/tickets/store.ts";
 import { breakdown } from "../domain/unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "../domain/window.ts";
 import { collect } from "./collect.ts";

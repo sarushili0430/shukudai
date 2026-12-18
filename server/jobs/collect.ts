@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ClaudeRunner, Run, Usage } from "../claude/runner.ts";
 import type { CollectResult, ConversationRead, ThreadsResult } from "../claude/schemas.ts";
-import { applyEvent, existingTickets, getTicket, insertTicket, ticketsWithStatus, tx, updateContext, type Db } from "../db.ts";
+import { tx, type Db } from "../db.ts";
 import {
 	answeredTickets,
 	conversationsToRead,
@@ -13,6 +13,7 @@ import {
 	type HitFate,
 } from "../domain/unreplied.ts";
 import type { SearchWindow } from "../domain/window.ts";
+import { applyEvent, existingTickets, getTicket, insertTicket, ticketsWithStatus, updateContext } from "../features/tickets/store.ts";
 import { SYNC_OWNED, parseTicketId, type TicketId } from "../features/tickets/ticket.ts";
 import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 
@@ -76,7 +77,8 @@ export async function collect(db: Db, runner: ClaudeRunner, window: SearchWindow
 		const at = now();
 		let ticketsCreated = 0;
 		for (const planned of plan.planned) {
-			if (insertTicket(db, parseTicketId(randomUUID()), planned, at)) ticketsCreated++;
+			const newTicket = { ...planned.item, authorId: planned.trigger.userId };
+			if (insertTicket(db, parseTicketId(randomUUID()), newTicket, at)) ticketsCreated++;
 		}
 		let autoDone = 0;
 		for (const id of answeredIds) if (applyEvent(db, id, { type: "replied_in_slack" }, at).ok) autoDone++;
