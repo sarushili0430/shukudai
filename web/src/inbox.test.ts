@@ -8,16 +8,22 @@ import {
 	parseUserId,
 	type Ticket,
 } from "../../server/domain/types.ts";
+import { MAX_TEXT_LENGTH } from "../../server/domain/ticket.ts";
 import type { Status } from "./api.ts";
 import {
 	EMPTY_INBOX,
 	TABS,
 	countsFor,
+	foldThread,
 	groupsFor,
 	isTrigger,
+	nextWake,
 	reduce,
 	resolveSelection,
+	sendResult,
+	sendable,
 	shownDraft,
+	undoLabel,
 	type Inbox,
 	type InboxEvent,
 	type Tab,
@@ -180,5 +186,79 @@ describe("isTrigger", () => {
 		const t = ticket({ triggerTs: parseSlackTs("1797529305.5") });
 		const m = { ts: parseSlackTs("1797529305.500000"), userId: parseUserId("U1"), userName: "", text: "", isBot: false };
 		expect(isTrigger(t, m)).toBe(true);
+	});
+});
+
+describe("foldThread", () => {
+	const msg = (ts: string) => ({ ts: parseSlackTs(ts), userId: parseUserId("U1"), userName: "", text: ts, isBot: false });
+	const texts = (ms: { text: string }[]) => ms.map((m) => m.text);
+
+	it("reads the trigger and what follows in full, and folds what came before", () => {
+		const t = ticket({ triggerTs: parseSlackTs("5.0"), context: ["1.0", "2.0", "3.0", "4.0", "5.0", "6.0"].map(msg) });
+		const thread = foldThread(t);
+		expect(texts(thread.earlier)).toEqual(["1.0", "2.0"]);
+		expect(texts(thread.recent)).toEqual(["3.0", "4.0"]);
+		expect(texts(thread.open)).toEqual(["5.0", "6.0"]);
+	});
+
+	it("hides nothing when the trigger starts the conversation", () => {
+		const t = ticket({ triggerTs: parseSlackTs("5.0"), context: ["5.0", "6.0"].map(msg) });
+		expect(foldThread(t)).toEqual({ earlier: [], recent: [], open: t.context });
+	});
+
+	it("keeps every message readable when the trigger is not in the context", () => {
+		const t = ticket({ triggerTs: parseSlackTs("9.0"), context: ["1.0", "2.0"].map(msg) });
+		expect(foldThread(t).open).toEqual(t.context);
+	});
+});
+
+describe("sendable", () => {
+	it("needs a ticket that can be sent and a reply the server accepts", () => {
+		expect(sendable(ticket(), "了解です")).toBe(true);
+		expect(sendable(ticket({ status: "snoozed" }), "了解です")).toBe(true);
+		expect(sendable(ticket({ status: "not_needed" }), "了解です")).toBe(false);
+		expect(sendable(ticket(), " \n")).toBe(false);
+		expect(sendable(ticket(), "あ".repeat(MAX_TEXT_LENGTH))).toBe(true);
+		expect(sendable(ticket(), "あ".repeat(MAX_TEXT_LENGTH + 1))).toBe(false);
+	});
+});
+
+describe("undoLabel", () => {
+	it("calls a reopen an undo only when the ticket came from 未対応", () => {
+		expect(undoLabel("open", "snoozed")).toBe("元に戻す");
+		expect(undoLabel("open", "dismissed")).toBe("元に戻す");
+		expect(undoLabel("snoozed", "dismissed")).toBe("未対応に戻す");
+		expect(undoLabel("not_needed", "dismissed")).toBe("未対応に戻す");
+	});
+
+	it("offers nothing after a send or a reopen", () => {
+		expect(undoLabel("open", "sending")).toBeNull();
+		expect(undoLabel("snoozed", "open")).toBeNull();
+	});
+});
+
+describe("nextWake", () => {
+	it("finds the first snoozed ticket to come back", () => {
+		const tickets = [
+			ticket({ status: "snoozed", snoozeUntil: 9000 }),
+			ticket({ status: "snoozed", snoozeUntil: 5000 }),
+			ticket({ status: "open" }),
+		];
+		expect(nextWake(tickets)).toEqual({ count: 2, at: 5000 });
+		expect(nextWake([ticket()])).toBeNull();
+	});
+});
+
+describe("sendResult", () => {
+	it("reports a send that landed, and one that came back unsent", () => {
+		const t = ticket({ status: "sending" });
+		expect(sendResult([t], [{ ...t, status: "sent" }])).toEqual({ ok: true, text: "送信しました" });
+		expect(sendResult([t], [{ ...t, status: "open" }])).toEqual({ ok: false, text: "送信できませんでした" });
+	});
+
+	it("says nothing while the send is still running or nothing was being sent", () => {
+		const t = ticket({ status: "sending" });
+		expect(sendResult([t], [t])).toBeNull();
+		expect(sendResult([ticket()], [ticket({ status: "sent" })])).toBeNull();
 	});
 });

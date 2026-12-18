@@ -1,37 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { MAX_TEXT_LENGTH, canApply } from "../../server/domain/ticket.ts";
-import { tsToMs, type TicketId } from "../../server/domain/types.ts";
+import { canApply } from "../../server/domain/ticket.ts";
+import type { TicketId } from "../../server/domain/types.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
+import { Hanamaru, IconAlert, IconClock, IconSync } from "./icons.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
-	canSend,
 	countsFor,
 	groupsFor,
 	isBusy,
-	isTrigger,
+	nextWake,
 	reduce,
 	resolveSelection,
 	sendResult,
+	sendable,
 	shownDraft,
 	tabOf,
 	triggerText,
-	type Edit,
+	undoLabel,
 	type Group,
 	type Inbox,
 	type InboxEvent,
-	type SaveState,
 	type Selection,
 	type Tab,
 } from "./inbox.ts";
+import { capFor, commandFor, type Command } from "./keys.ts";
+import { Kbd, KeysDialog, SnoozeDialog, Toast, type ToastState } from "./overlays.tsx";
+import { Age, Reader, placeName, type TicketCommand } from "./Reader.tsx";
 import { slackText } from "./slackText.ts";
-import { clock, elapsed, overdue } from "./time.ts";
+import { clock, elapsed } from "./time.ts";
 
 type Action =
 	| { type: "send"; text: string }
 	| { type: "snooze"; preset: SnoozePreset }
 	| { type: "dismiss" }
 	| { type: "reopen" };
+
+// Whether the user pressed a key or clicked. A click gets told the key.
+type Via = "key" | "pointer";
+
+type Overlay = { type: "keys" } | { type: "snooze"; ticket: Ticket; via: Via } | null;
 
 function request(id: TicketId, a: Action) {
 	switch (a.type) {
@@ -59,18 +67,8 @@ function doneMessage(t: Ticket, a: Action, now: number): string {
 	}
 }
 
-const SAVE_LABEL: Record<SaveState, string> = {
-	dirty: "編集中",
-	saving: "保存中…",
-	error: "保存できませんでした。接続が戻ったら保存します",
-};
-
-const STEP: Record<string, number> = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 };
-
 const SAVE_DELAY_MS = 800;
-
-const placeName = (t: Ticket) =>
-	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
+const TOAST_MS = 7000;
 
 function doneLabel(t: Ticket): string {
 	if (t.status === "dismissed") return t.kind === "action" ? "完了にした" : "対応不要にした";
@@ -145,9 +143,20 @@ export function App() {
 	const [announcement, setAnnouncement] = useState("");
 	const [tab, setTab] = useState<Tab>("todo");
 	const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
+	const [overlay, setOverlay] = useState<Overlay>(null);
+	const [toast, setToast] = useState<ToastState | null>(null);
 	const listRef = useRef<HTMLElement>(null);
+	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
+
+	const toastKey = useRef(0);
+	const showToast = useCallback((t: Omit<ToastState, "key">) => setToast({ ...t, key: ++toastKey.current }), []);
+	useEffect(() => {
+		if (!toast) return;
+		const id = setTimeout(() => setToast((t) => (t?.key === toast.key ? null : t)), TOAST_MS);
+		return () => clearTimeout(id);
+	}, [toast]);
 
 	// ---- drafts: debounced per ticket, one save in flight per ticket, retried after the next good refresh
 
@@ -213,12 +222,15 @@ export function App() {
 			setLoadError(null);
 			setSyncError(null);
 			const result = sendResult(before, store.current.tickets);
-			if (result) setAnnouncement(result);
+			if (result) {
+				setAnnouncement(result.text);
+				showToast({ text: result.text, tone: result.ok ? "done" : "error", undo: null, hint: null });
+			}
 			for (const [id, e] of store.current.edits) if (e.state === "error") void save(id);
 		} catch (err) {
 			setLoadError(errorText(err));
 		}
-	}, [dispatch, save]);
+	}, [dispatch, save, showToast]);
 
 	useEffect(() => {
 		const p = poll(refresh, () => (isBusy(store.current) ? 2000 : 15_000));
@@ -231,6 +243,9 @@ export function App() {
 	const counts = useMemo(() => (inbox.tickets ? countsFor(inbox.tickets) : null), [inbox.tickets]);
 	const sel = resolveSelection(rows, selection);
 	const selected = rows.find((t) => t.id === sel.id) ?? null;
+	// What is on screen, for callbacks that answer after the render that started them.
+	const shown = useRef({ rows, sel });
+	shown.current = { rows, sel };
 
 	// Keep the cursor where it resolved. If the selected row vanished and took the focus with it, the row
 	// that took its place gets the focus.
@@ -242,37 +257,40 @@ export function App() {
 		setSelection(sel);
 	});
 
+	const focusCurrentRow = () => {
+		const list = listRef.current;
+		(list?.querySelector<HTMLElement>('.row[aria-current="true"]') ?? list)?.focus();
+	};
+
 	useEffect(() => {
 		if (!focusRow.current) return;
 		focusRow.current = false;
-		const list = listRef.current;
-		(list?.querySelector<HTMLElement>('.row[aria-current="true"]') ?? list)?.focus();
+		focusCurrentRow();
 	});
 
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			const step = STEP[e.key];
-			if (step === undefined || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-			if (e.target instanceof Element && e.target.closest("textarea, input, select, [contenteditable]")) return;
-			if (rows.length === 0) return;
-			e.preventDefault();
-			const index = Math.max(0, Math.min(sel.index + (sel.id === null ? 0 : step), rows.length - 1));
-			focusRow.current = true;
-			setSelection({ id: rows[index]!.id, index });
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [rows, sel.id, sel.index]);
+	const move = (step: 1 | -1) => {
+		if (rows.length === 0) return;
+		const index = Math.max(0, Math.min(sel.index + (sel.id === null ? 0 : step), rows.length - 1));
+		focusRow.current = true;
+		setSelection({ id: rows[index]!.id, index });
+	};
+
+	const openTab = (next: Tab) => {
+		setTab(next);
+		setSelection({ id: null, index: 0 });
+	};
 
 	// ---- actions
 
-	const acting = useRef(new Set<TicketId>());
+	// The action in flight per ticket. The ref answers a second key press before the state has rendered.
+	const acting = useRef(new Map<TicketId, Action["type"]>());
+	const [pending, setPending] = useState<ReadonlyMap<TicketId, Action["type"]>>(acting.current);
+	const [failure, setFailure] = useState<{ id: TicketId; message: string } | null>(null);
 
-	// Resolves to the error to show, or null. The draft is saved first, so no action outruns typed text.
+	// Resolves to the ticket as the server now holds it, or to the error to show. The draft is saved
+	// first, so no action outruns typed text.
 	const act = useCallback(
-		async (t: Ticket, a: Action): Promise<string | null> => {
-			if (acting.current.has(t.id)) return null;
-			acting.current.add(t.id);
+		async (t: Ticket, a: Action): Promise<Ticket | string> => {
 			// Where the focus was when the action started. A late answer must not pull it from wherever the user went.
 			const owner = document.activeElement;
 			try {
@@ -285,20 +303,65 @@ export function App() {
 				const { ticket } = await request(t.id, a);
 				focusRow.current = document.activeElement === owner || document.activeElement === document.body;
 				dispatch({ type: "changed", seq: ++seq.current, ticket });
+				// A send keeps its row until Slack answers. The reader moves on to the next one at once.
+				if (a.type === "send" && shown.current.sel.id === t.id) {
+					const next = shown.current.rows[shown.current.sel.index + 1];
+					if (next) setSelection({ id: next.id, index: shown.current.sel.index + 1 });
+				}
 				setAnnouncement(doneMessage(ticket, a, Date.now()));
 				poller.current?.now();
-				return null;
+				return ticket;
 			} catch (err) {
 				const message = errorText(err);
 				setAnnouncement(message);
 				if (isConflict(err)) poller.current?.now();
 				return message;
-			} finally {
-				acting.current.delete(t.id);
 			}
 		},
 		[dispatch, save],
 	);
+
+	const run = async (t: Ticket, a: Action, via: Via) => {
+		if (acting.current.has(t.id)) return;
+		const flight = (type: Action["type"] | null) => {
+			const next = new Map(acting.current);
+			if (type) next.set(t.id, type);
+			else next.delete(t.id);
+			acting.current = next;
+			setPending(next);
+		};
+		flight(a.type);
+		setFailure(null);
+		const result = await act(t, a);
+		flight(null);
+		if (typeof result === "string") {
+			setFailure({ id: t.id, message: result });
+			return;
+		}
+		// A send reports back once Slack has answered.
+		if (a.type === "send") return;
+		const label = undoLabel(t.status, result.status);
+		showToast({
+			text: doneMessage(result, a, Date.now()),
+			tone: "done",
+			undo: label ? { ticket: result, label } : null,
+			hint: via === "pointer" ? capFor(a.type) : null,
+		});
+	};
+
+	const undo = async () => {
+		const target = toast?.undo?.ticket;
+		if (!target || acting.current.has(target.id)) return;
+		setToast(null);
+		const result = await act(target, { type: "reopen" });
+		if (typeof result === "string") {
+			showToast({ text: result, tone: "error", undo: null, hint: null });
+			return;
+		}
+		focusRow.current = true;
+		setTab(tabOf(result.status));
+		setSelection({ id: result.id, index: 0 });
+	};
 
 	const sync = async () => {
 		setSyncError(null);
@@ -311,37 +374,122 @@ export function App() {
 		}
 	};
 
+	// Keys and buttons run the same commands.
+	const perform = (cmd: Command, via: Via) => {
+		const t = selected;
+		switch (cmd.type) {
+			case "move":
+				return move(cmd.step);
+			case "tab":
+				focusRow.current = true;
+				return openTab(cmd.tab);
+			case "edit": {
+				const el = draftRef.current;
+				if (!el || el.disabled) return;
+				el.focus();
+				el.setSelectionRange(el.value.length, el.value.length);
+				return;
+			}
+			case "leave":
+				return focusCurrentRow();
+			case "send": {
+				const text = t ? shownDraft(store.current, t) : "";
+				if (t && sendable(t, text)) void run(t, { type: "send", text }, via);
+				return;
+			}
+			case "snooze":
+				if (t && canApply(t.status, "snooze")) setOverlay({ type: "snooze", ticket: t, via });
+				return;
+			case "dismiss":
+			case "reopen":
+				if (t && canApply(t.status, cmd.type)) void run(t, { type: cmd.type }, via);
+				return;
+			case "undo":
+				return void undo();
+			case "slack":
+				if (t) window.open(t.permalink, "_blank", "noopener,noreferrer");
+				return;
+			case "help":
+				return setOverlay({ type: "keys" });
+		}
+	};
+
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			// An open dialog owns the keyboard.
+			if (overlay !== null) return;
+			const at = e.target instanceof Element ? e.target : null;
+			const cmd = commandFor({
+				key: e.key,
+				mod: e.metaKey || e.ctrlKey,
+				alt: e.altKey,
+				shift: e.shiftKey,
+				composing: e.isComposing,
+				focus: at?.closest("textarea, input, select, [contenteditable]")
+					? "field"
+					: at?.closest("button:not(.row), a[href]")
+						? "control"
+						: "none",
+			});
+			if (!cmd) return;
+			e.preventDefault();
+			perform(cmd, "key");
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
+
 	const placeholder = inbox.tickets === null ? (loadError ?? "読み込み中…") : null;
 	const me = inbox.status?.myUserId ?? null;
+	const alert = loadError ?? syncFailure(inbox.status) ?? syncError;
+	const draftError = inbox.status?.lastRun?.status === "ok" ? inbox.status.lastRun.error : null;
 
 	return (
 		<div className="app">
-			<Header
-				status={inbox.status}
-				now={now}
-				alert={loadError ?? syncFailure(inbox.status) ?? syncError}
-				onSync={() => void sync()}
-			/>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>
-			<nav className="tabs" aria-label="チケットの状態">
-				{TABS.map((t) => (
+			<div className="banners">
+				{alert && (
+					<p className="banner failing" role="alert">
+						<IconAlert />
+						<span>{alert}</span>
+					</p>
+				)}
+				{draftError && (
+					<p className="banner">
+						<IconAlert />
+						<span>返信案の作成に失敗したチケットがあります。次の同期で再試行します。エラー: {draftError}</span>
+					</p>
+				)}
+			</div>
+			<div className="side">
+				<header className="side-head">
+					<h1 className="logo">宿題</h1>
+					{inbox.status?.mode === "fake" && <span className="fake">テスト用データ</span>}
 					<button
-						key={t.id}
-						className="tab"
-						aria-current={tab === t.id ? "page" : undefined}
-						onClick={() => {
-							setTab(t.id);
-							setSelection({ id: null, index: 0 });
-						}}
+						className="icon-button"
+						aria-label="キーボードショートカット"
+						title="キーボードショートカット（?）"
+						onClick={() => setOverlay({ type: "keys" })}
 					>
-						{t.label}
-						{counts && <span className="count">{counts[t.id]}</span>}
+						<Kbd cap="?" />
 					</button>
-				))}
-			</nav>
-			<main className="panes">
+				</header>
+				<nav className="tabs" aria-label="チケットの状態">
+					{TABS.map((t, i) => (
+						<button
+							key={t.id}
+							className="tab"
+							title={`${t.label}（${i + 1}）`}
+							aria-current={tab === t.id ? "page" : undefined}
+							onClick={() => openTab(t.id)}
+						>
+							{t.label}
+							{counts && t.id !== "done" && counts[t.id] > 0 && <span className="count">{counts[t.id]}</span>}
+						</button>
+					))}
+				</nav>
 				<TicketList
 					listRef={listRef}
 					groups={groups}
@@ -353,8 +501,11 @@ export function App() {
 					me={me}
 					onSelect={(t) => setSelection({ id: t.id, index: rows.indexOf(t) })}
 				/>
+				<SyncFoot status={inbox.status} now={now} failing={alert !== null} onSync={() => void sync()} />
+			</div>
+			<main className="main">
 				{selected ? (
-					<Detail
+					<Reader
 						key={selected.id}
 						ticket={selected}
 						text={shownDraft(inbox, selected)}
@@ -362,53 +513,61 @@ export function App() {
 						me={me}
 						now={now}
 						syncRunning={inbox.status?.running === true}
+						pending={pending.get(selected.id) ?? null}
+						error={failure?.id === selected.id ? failure.message : null}
+						position={{ index: sel.index, total: rows.length }}
+						draftRef={draftRef}
 						onEdit={(text) => editDraft(selected.id, text)}
 						onSave={() => void save(selected.id)}
-						act={(a) => act(selected, a)}
+						onMove={move}
+						onCommand={(type: TicketCommand) => perform({ type }, "pointer")}
 					/>
-				) : (
-					<section className="detail empty">
-						{placeholder !== null ? (
-							<p className={loadError ? "error" : "loading"}>{placeholder}</p>
-						) : (
-							<p>{tab === "todo" ? "未対応の宿題はありません。" : "ここに表示するチケットはありません。"}</p>
-						)}
+				) : placeholder !== null ? (
+					<section className="reader empty">
+						<p className={loadError ? "error" : "loading"}>{placeholder}</p>
 					</section>
+				) : (
+					<Empty tab={tab} inbox={inbox} now={now} onSync={() => void sync()} />
 				)}
+				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={() => setToast(null)} />}
 			</main>
+			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
+			{overlay?.type === "snooze" && (
+				<SnoozeDialog
+					ticket={overlay.ticket}
+					onClose={() => setOverlay(null)}
+					onPick={(preset) => {
+						setOverlay(null);
+						void run(overlay.ticket, { type: "snooze", preset }, overlay.via);
+					}}
+				/>
+			)}
 		</div>
 	);
 }
 
-function Header(props: { status: Status | null; now: number; alert: string | null; onSync: () => void }) {
-	const { status, now, alert } = props;
+function SyncFoot(props: { status: Status | null; now: number; failing: boolean; onSync: () => void }) {
+	const { status, now } = props;
 	const running = status?.running === true;
-	const draftError = status?.lastRun?.status === "ok" ? status.lastRun.error : null;
 	return (
-		<header className={alert ? "header failing" : "header"}>
-			<h1 className="logo">宿題</h1>
-			<div className="sync">
-				{status?.mode === "fake" && <span className="fake">テスト用データ</span>}
-				<span className="last-sync">
-					{status?.lastSuccessAt
+		<footer className={props.failing ? "side-foot failing" : "side-foot"}>
+			<span className="last-sync">
+				{running
+					? "同期中…"
+					: status?.lastSuccessAt
 						? `最終同期 ${clock(status.lastSuccessAt, now)}（${elapsed(status.lastSuccessAt, now)}前）`
 						: "まだ同期していません"}
-				</span>
-				<button className="secondary" onClick={props.onSync} aria-busy={running || undefined}>
-					{running ? "同期中…" : "今すぐ同期"}
-				</button>
-			</div>
-			{alert && (
-				<p className="sync-error" role="alert">
-					{alert}
-				</p>
-			)}
-			{draftError && (
-				<p className="notice">
-					返信案の作成に失敗したチケットがあります。次の同期で再試行します。エラー: {draftError}
-				</p>
-			)}
-		</header>
+			</span>
+			<button
+				className="icon-button sync"
+				aria-label="今すぐ同期"
+				title="今すぐ同期"
+				onClick={props.onSync}
+				aria-busy={running || undefined}
+			>
+				<IconSync />
+			</button>
+		</footer>
 	);
 }
 
@@ -426,222 +585,89 @@ function TicketList(props: {
 	return (
 		<section className="list" aria-label="チケット一覧" ref={props.listRef} tabIndex={-1}>
 			{props.placeholder !== null && <p className={props.failed ? "error" : "loading"}>{props.placeholder}</p>}
-			{props.groups.map((g) => (
-				<div key={g.label || "all"} className="group">
-					{g.label && (
-						<h2 className="group-label">
-							{g.label}
-							<span className="count">{g.tickets.length}</span>
-						</h2>
-					)}
-					{g.tickets.length === 0 && <p className="group-empty">なし</p>}
-					<ul>
-						{g.tickets.map((t) => (
-							<li key={t.id}>
-								<button
-									className="row"
-									aria-current={props.selectedId === t.id ? "true" : undefined}
-									onClick={() => props.onSelect(t)}
-								>
-									<span className="row-head">
-										<span className="author">{t.authorName}</span>
-										<span className="place">{placeName(t)}</span>
-										{props.tab === "done" ? (
-											<span className="done-label">{doneLabel(t)}</span>
-										) : (
-											<Mark from={t.receivedAt} now={props.now} />
+			{props.groups
+				.filter((g) => g.tickets.length > 0)
+				.map((g) => (
+					<div key={g.label || "all"} className="group">
+						{g.label && (
+							<h2 className="group-label">
+								{g.label}
+								<span className="count">{g.tickets.length}</span>
+							</h2>
+						)}
+						<ul>
+							{g.tickets.map((t) => (
+								<li key={t.id}>
+									<button
+										className="row"
+										aria-current={props.selectedId === t.id ? "true" : undefined}
+										onClick={() => props.onSelect(t)}
+									>
+										<span className="row-head">
+											<span className="author">{t.authorName}</span>
+											<span className="place">{placeName(t)}</span>
+											{props.tab === "done" ? (
+												<span className="done-label">{doneLabel(t)}</span>
+											) : (
+												<Age from={t.receivedAt} now={props.now} />
+											)}
+										</span>
+										<span className="row-summary">{t.summary ?? slackText(triggerText(t), props.me)}</span>
+										{t.status === "sending" && <span className="row-note">送信中…</span>}
+										{t.status === "open" && t.lastError && <span className="row-note failed">送信できませんでした</span>}
+										{t.status === "snoozed" && t.snoozeUntil && (
+											<span className="row-note">
+												<IconClock />
+												{clock(t.snoozeUntil, props.now)}に戻ります
+											</span>
 										)}
-									</span>
-									<span className="row-summary">{t.summary ?? slackText(triggerText(t), props.me)}</span>
-									{t.status === "sending" && <span className="row-note">送信中…</span>}
-									{t.status === "snoozed" && t.snoozeUntil && (
-										<span className="row-note">{clock(t.snoozeUntil, props.now)}に戻ります</span>
-									)}
-								</button>
-							</li>
-						))}
-					</ul>
-				</div>
-			))}
-		</section>
-	);
-}
-
-function Mark({ from, now }: { from: number; now: number }) {
-	return (
-		<span className={overdue(from, now) ? "mark overdue" : "mark"} title={`${clock(from, now)}に受信`}>
-			{elapsed(from, now)}
-		</span>
-	);
-}
-
-function Detail(props: {
-	ticket: Ticket;
-	text: string;
-	edit: Edit | undefined;
-	me: string | null;
-	now: number;
-	syncRunning: boolean;
-	onEdit: (text: string) => void;
-	onSave: () => void;
-	act: (a: Action) => Promise<string | null>;
-}) {
-	const { ticket: t, text, edit, me, now } = props;
-	const [pending, setPending] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const finished = tabOf(t.status) === "done";
-	const editable = canSend(t.status);
-	const waitingForDraft = t.status === "drafting" && !props.syncRunning;
-
-	// One request at a time. Buttons stay enabled (aria-disabled) so the focus never falls off a clicked one.
-	const run = async (key: string, a: Action) => {
-		if (pending) return;
-		setPending(key);
-		setError(null);
-		const err = await props.act(a);
-		setPending(null);
-		setError(err);
-	};
-
-	const button = (key: string, label: string, className: string, a: Action) => (
-		<button
-			className={className}
-			aria-busy={pending === key || undefined}
-			aria-disabled={pending !== null || undefined}
-			onClick={() => void run(key, a)}
-		>
-			{label}
-		</button>
-	);
-
-	const tooLong = text.length > MAX_TEXT_LENGTH;
-	const canSubmit = editable && text.trim() !== "" && !tooLong;
-	const actions = (
-		<div className="actions">
-			{editable && (
-				<button
-					className="primary"
-					disabled={!canSubmit}
-					aria-busy={pending === "send" || undefined}
-					aria-disabled={pending !== null || undefined}
-					onClick={() => void run("send", { type: "send", text })}
-				>
-					送信
-				</button>
-			)}
-			{t.status === "sending" && (
-				<button className="primary" disabled aria-busy="true">
-					送信中…
-				</button>
-			)}
-			{canApply(t.status, "reopen") &&
-				button("reopen", t.status === "snoozed" ? "スヌーズを解除" : "未対応に戻す", "secondary", { type: "reopen" })}
-			{canApply(t.status, "snooze") && (
-				<>
-					{button("snooze-3h", "スヌーズ 3時間", "secondary", { type: "snooze", preset: "3h" })}
-					{button("snooze-morning", "スヌーズ 明日朝", "secondary", { type: "snooze", preset: "tomorrow_morning" })}
-				</>
-			)}
-			{canApply(t.status, "dismiss") &&
-				button("dismiss", t.kind === "action" ? "完了にする" : "対応不要", "quiet", { type: "dismiss" })}
-		</div>
-	);
-
-	return (
-		<section className="detail" aria-label="チケットの詳細">
-			<div className="detail-head">
-				<p className="meta">
-					<span>{placeName(t)}</span>
-					<span>{t.authorName}</span>
-					<span>{clock(t.receivedAt, now)}に受信</span>
-					{t.status === "snoozed" && t.snoozeUntil !== null && <span>{clock(t.snoozeUntil, now)}に戻ります</span>}
-					{!finished && <Mark from={t.receivedAt} now={now} />}
-				</p>
-				<a className="open-slack" href={t.permalink} target="_blank" rel="noreferrer">
-					Slackで開く
-				</a>
-			</div>
-			<h2 className="summary">
-				{t.summary ?? (waitingForDraft ? "返信案を作成できませんでした。次の同期で再試行します。" : "返信案を作成しています…")}
-			</h2>
-
-			<ol className="thread" aria-label="スレッド">
-				{t.context.map((m) => (
-					<li key={m.ts} className={isTrigger(t, m) ? "msg trigger" : m.userId === me ? "msg mine" : "msg"}>
-						<span className="msg-head">
-							<span className="msg-author">{m.userId === me ? "自分" : m.userName || m.userId}</span>
-							<time>{clock(tsToMs(m.ts), now)}</time>
-						</span>
-						<span className="msg-text">
-							{isTrigger(t, m) ? <mark>{slackText(m.text, me)}</mark> : slackText(m.text, me)}
-						</span>
-					</li>
+									</button>
+								</li>
+							))}
+						</ul>
+					</div>
 				))}
-			</ol>
-
-			{finished ? (
-				<>
-					<DoneNote ticket={t} />
-					{error && <p className="error">{error}</p>}
-					{canApply(t.status, "reopen") && actions}
-				</>
-			) : (
-				<div className="compose">
-					<label htmlFor="draft" className="compose-label">
-						返信案
-						<span className="save-state">
-							{edit ? SAVE_LABEL[edit.state] : t.status === "not_needed" ? "未対応に戻すと送信できます" : ""}
-						</span>
-					</label>
-					<textarea
-						id="draft"
-						value={text}
-						onChange={(e) => props.onEdit(e.target.value)}
-						onBlur={() => edit && props.onSave()}
-						onKeyDown={(e) => {
-							if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
-							e.preventDefault();
-							if (canSubmit) void run("send", { type: "send", text });
-						}}
-						disabled={!editable}
-						readOnly={pending !== null}
-						rows={Math.min(12, Math.max(4, text.split("\n").length + 1))}
-						placeholder={
-							t.status === "drafting"
-								? waitingForDraft
-									? "返信案はまだありません"
-									: "返信案を作成しています…"
-								: t.status === "not_needed"
-									? "返信案はありません"
-									: "返信を書く"
-						}
-					/>
-					{tooLong && (
-						<p className="error">
-							返信案が長すぎます（{text.length.toLocaleString()} / {MAX_TEXT_LENGTH.toLocaleString()}字）。
-						</p>
-					)}
-					{t.lastError && <p className="error">送信できませんでした: {t.lastError}</p>}
-					{error && <p className="error">{error}</p>}
-					{actions}
-				</div>
-			)}
 		</section>
 	);
 }
 
-function DoneNote({ ticket: t }: { ticket: Ticket }) {
-	if (t.status === "auto_done") return <p className="done-note">Slackで返信済みのため完了にしました。</p>;
-	if (t.status === "dismissed") {
-		return <p className="done-note">{t.kind === "action" ? "完了にしました。" : "対応不要にしました。"}</p>;
+const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
+	snoozed: "スヌーズ中の宿題はありません。",
+	not_needed: "返信不要に分類された宿題はありません。",
+	done: "完了した宿題はまだありません。",
+};
+
+function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void }) {
+	const { tab, inbox, now } = props;
+	if (tab !== "todo") {
+		return (
+			<section className="reader empty">
+				<p>{EMPTY_TAB[tab]}</p>
+			</section>
+		);
 	}
+	if (!inbox.status?.lastSuccessAt) {
+		const running = inbox.status?.running === true;
+		return (
+			<section className="reader empty">
+				<p className="empty-title">まだ同期していません</p>
+				<p>Slackで返信を待っているメンションとDMを集めて、ここに並べます。</p>
+				<button className="primary" onClick={props.onSync} aria-busy={running || undefined}>
+					{running ? "同期中…" : "今すぐ同期"}
+				</button>
+			</section>
+		);
+	}
+	const wake = nextWake(inbox.tickets ?? []);
 	return (
-		<div className="done-note">
-			<p>送信しました。</p>
-			<blockquote>{t.sentText}</blockquote>
-			{t.sendMismatch && (
-				<p className="error">Slackに残った投稿の文面か投稿先が、送信した返信案と違います。Slackで確認してください。</p>
-			)}
-		</div>
+		<section className="reader empty zero">
+			<Hanamaru />
+			<p className="empty-title">宿題、ぜんぶ終わり。</p>
+			<p>
+				{wake
+					? `スヌーズ中の${wake.count}件は、${clock(wake.at, now)}から戻ってきます。`
+					: "返信を待っているメンションとDMはありません。"}
+			</p>
+		</section>
 	);
 }

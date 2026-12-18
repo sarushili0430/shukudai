@@ -1,4 +1,4 @@
-import { canApply } from "../../server/domain/ticket.ts";
+import { MAX_TEXT_LENGTH, canApply } from "../../server/domain/ticket.ts";
 import {
 	compareTs,
 	type SlackMessage,
@@ -14,7 +14,7 @@ export type Tab = "todo" | "snoozed" | "not_needed" | "done";
 export const TABS: readonly { id: Tab; label: string }[] = [
 	{ id: "todo", label: "未対応" },
 	{ id: "snoozed", label: "スヌーズ中" },
-	{ id: "not_needed", label: "不要に分類" },
+	{ id: "not_needed", label: "返信不要" },
 	{ id: "done", label: "完了" },
 ];
 
@@ -39,6 +39,8 @@ const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: bo
 	none: { label: "その他", keepEmpty: false },
 	pending: { label: "返信案を作成中", keepEmpty: false },
 };
+
+export const kindLabel = (kind: TicketKind | null) => KIND_GROUPS[kind ?? "pending"].label;
 
 export type Group = { label: string; tickets: Ticket[] };
 
@@ -78,6 +80,34 @@ export const triggerText = (t: Ticket) => t.context.find((m) => isTrigger(t, m))
 
 // Only a ticket that can still be sent has a composer to type into.
 export const canSend = (s: TicketStatus) => canApply(s, "send_started");
+
+// The server refuses an empty reply or one over the limit, so the send control never offers them.
+export const sendable = (t: Ticket, text: string) =>
+	canSend(t.status) && text.trim() !== "" && text.length <= MAX_TEXT_LENGTH;
+
+// The thread as the reading column lays it out. The trigger and everything after it are read in full.
+// The few messages just before it show as one line each, and anything older waits behind a count.
+export type Thread = { earlier: SlackMessage[]; recent: SlackMessage[]; open: SlackMessage[] };
+
+export function foldThread(t: Ticket, keep = 2): Thread {
+	const at = t.context.findIndex((m) => compareTs(m.ts, t.triggerTs) >= 0);
+	const before = t.context.slice(0, Math.max(0, at));
+	const cut = Math.max(0, before.length - keep);
+	return { earlier: before.slice(0, cut), recent: before.slice(cut), open: t.context.slice(before.length) };
+}
+
+// What the toast offers after an action. Reopen always lands in 未対応, so it is only an exact undo
+// when the ticket came from there.
+export function undoLabel(before: TicketStatus, after: TicketStatus): string | null {
+	if (!canApply(after, "reopen")) return null;
+	return before === "open" ? "元に戻す" : "未対応に戻す";
+}
+
+// The snoozed tickets and when the first of them comes back, for the empty 未対応 list.
+export function nextWake(tickets: readonly Ticket[]): { count: number; at: number } | null {
+	const times = tickets.flatMap((t) => (t.status === "snoozed" && t.snoozeUntil !== null ? [t.snoozeUntil] : []));
+	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
+}
 
 export type SaveState = "dirty" | "saving" | "error";
 
@@ -132,13 +162,16 @@ export const shownDraft = (s: Inbox, t: Ticket) => s.edits.get(t.id)?.text ?? t.
 export const isBusy = (s: Inbox) =>
 	s.tickets === null || s.status?.running === true || s.tickets.some((t) => t.status === "sending" || t.status === "drafting");
 
-// What became of the sends the page was waiting on, for the screen reader.
-export function sendResult(before: readonly Ticket[] | null, after: readonly Ticket[] | null): string | null {
+// What became of the sends the page was waiting on, for the toast and the screen reader.
+export function sendResult(
+	before: readonly Ticket[] | null,
+	after: readonly Ticket[] | null,
+): { ok: boolean; text: string } | null {
 	if (!before || !after) return null;
 	const waiting = new Set(before.filter((t) => t.status === "sending").map((t) => t.id));
 	const settled = after.filter((t) => waiting.has(t.id));
-	if (settled.some((t) => t.status === "open")) return "送信できませんでした";
-	if (settled.some((t) => t.status === "sent")) return "送信しました";
+	if (settled.some((t) => t.status === "open")) return { ok: false, text: "送信できませんでした" };
+	if (settled.some((t) => t.status === "sent")) return { ok: true, text: "送信しました" };
 	return null;
 }
 
