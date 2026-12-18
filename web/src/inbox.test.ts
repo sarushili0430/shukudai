@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import {
+	TICKET_KINDS,
+	TICKET_STATUSES,
+	parseChannelId,
+	parseSlackTs,
+	parseTicketId,
+	parseUserId,
+	type Ticket,
+} from "../../server/domain/types.ts";
+import type { Status } from "./api.ts";
+import {
+	EMPTY_INBOX,
+	TABS,
+	countsFor,
+	groupsFor,
+	isTrigger,
+	reduce,
+	resolveSelection,
+	shownDraft,
+	type Inbox,
+	type InboxEvent,
+	type Tab,
+} from "./inbox.ts";
+
+let n = 0;
+function ticket(over: Partial<Ticket> = {}): Ticket {
+	n++;
+	return {
+		id: parseTicketId(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
+		channelId: parseChannelId("C1"),
+		channelName: "general",
+		channelKind: "channel",
+		triggerTs: parseSlackTs(`${1000 + n}.000100`),
+		threadTs: null,
+		permalink: "https://example.slack.com/archives/C1/p1",
+		authorId: parseUserId("U1"),
+		authorName: "佐藤 健",
+		receivedAt: n * 1000,
+		context: [],
+		kind: "reply",
+		summary: "要約",
+		draft: "承知しました",
+		status: "open",
+		snoozeUntil: null,
+		sentText: null,
+		sentTs: null,
+		sendMismatch: false,
+		lastError: null,
+		createdAt: 0,
+		updatedAt: n,
+		...over,
+	};
+}
+
+const status: Status = {
+	running: false,
+	lastSuccessAt: null,
+	lastRun: null,
+	consecutiveFailures: 0,
+	myUserId: null,
+	mode: "fake",
+	intervalMs: 600_000,
+};
+
+const rows = (tab: Tab, tickets: Ticket[]) => groupsFor(tab, tickets).flatMap((g) => g.tickets);
+const run = (events: InboxEvent[], from: Inbox = EMPTY_INBOX) => events.reduce(reduce, from);
+
+describe("tabs", () => {
+	it("lists a reopened ticket that the draft step classed as needing nothing", () => {
+		const reopened = ticket({ status: "open", kind: "none" });
+		expect(rows("todo", [ticket(), reopened])).toContain(reopened);
+	});
+
+	it("counts exactly the rows each tab lists, and lists every ticket in one tab", () => {
+		const all = TICKET_STATUSES.flatMap((s) => [...TICKET_KINDS, null].map((kind) => ticket({ status: s, kind })));
+		const counts = countsFor(all);
+		const listed = TABS.flatMap((tab) => {
+			const inTab = rows(tab.id, all);
+			expect(counts[tab.id], tab.label).toBe(inTab.length);
+			return inTab;
+		});
+		expect(listed.map((t) => t.id).sort()).toEqual(all.map((t) => t.id).sort());
+	});
+});
+
+describe("selection", () => {
+	const [a, b, c, d] = [ticket(), ticket(), ticket(), ticket()];
+
+	it("follows the selected ticket when rows above it change", () => {
+		expect(resolveSelection([d, a, b, c], { id: b.id, index: 1 })).toEqual({ id: b.id, index: 2 });
+	});
+
+	it("selects the row that took the place of a ticket that left", () => {
+		expect(resolveSelection([a, c], { id: b.id, index: 1 })).toEqual({ id: c.id, index: 1 });
+	});
+
+	it("falls back to the last row, then to nothing", () => {
+		expect(resolveSelection([a], { id: c.id, index: 2 })).toEqual({ id: a.id, index: 0 });
+		expect(resolveSelection([], { id: a.id, index: 0 }).id).toBeNull();
+	});
+});
+
+describe("inbox state", () => {
+	it("ignores a list fetched before an action that already landed", () => {
+		const t = ticket();
+		const s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "changed", seq: 3, ticket: { ...t, status: "dismissed" } },
+			{ type: "loaded", seq: 2, tickets: [t], status },
+		]);
+		expect(s.tickets?.map((x) => x.status)).toEqual(["dismissed"]);
+	});
+
+	it("applies a list fetched after the action", () => {
+		const t = ticket();
+		const s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "changed", seq: 2, ticket: { ...t, status: "sending" } },
+			{ type: "loaded", seq: 3, tickets: [{ ...t, status: "sent" }], status },
+		]);
+		expect(s.tickets?.map((x) => x.status)).toEqual(["sent"]);
+	});
+
+	it("shows the server draft as soon as it arrives", () => {
+		const t = ticket({ status: "drafting", kind: null, draft: null });
+		const s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "loaded", seq: 2, tickets: [{ ...t, status: "open", kind: "reply", draft: "了解です" }], status },
+		]);
+		expect(shownDraft(s, s.tickets![0]!)).toBe("了解です");
+	});
+
+	it("shows typed text over polls until the save of that exact text lands", () => {
+		const t = ticket({ draft: "元の案" });
+		let s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "edited", id: t.id, text: "直した" },
+			{ type: "saving", id: t.id, text: "直した" },
+			{ type: "edited", id: t.id, text: "直した案" },
+			{ type: "loaded", seq: 2, tickets: [t], status },
+		]);
+		expect(shownDraft(s, s.tickets![0]!)).toBe("直した案");
+
+		s = run([{ type: "saved", seq: 3, ticket: { ...t, draft: "直した" }, text: "直した" }], s);
+		expect(shownDraft(s, s.tickets![0]!)).toBe("直した案");
+		expect(s.edits.get(t.id)?.state).toBe("dirty");
+
+		s = run([{ type: "saved", seq: 4, ticket: { ...t, draft: "直した案" }, text: "直した案" }], s);
+		expect(s.edits.size).toBe(0);
+		expect(shownDraft(s, s.tickets![0]!)).toBe("直した案");
+	});
+
+	it("keeps text whose save failed as unsaved", () => {
+		const t = ticket();
+		const s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "edited", id: t.id, text: "下書き" },
+			{ type: "saving", id: t.id, text: "下書き" },
+			{ type: "save_failed", id: t.id },
+			{ type: "loaded", seq: 2, tickets: [t], status },
+		]);
+		expect(s.edits.get(t.id)).toEqual({ text: "下書き", state: "error" });
+		expect(shownDraft(s, s.tickets![0]!)).toBe("下書き");
+	});
+
+	it("drops typed text once its ticket can no longer be sent", () => {
+		const t = ticket();
+		const s = run([
+			{ type: "loaded", seq: 1, tickets: [t], status },
+			{ type: "edited", id: t.id, text: "下書き" },
+			{ type: "loaded", seq: 2, tickets: [{ ...t, status: "auto_done" }], status },
+		]);
+		expect(s.edits.size).toBe(0);
+	});
+});
+
+describe("isTrigger", () => {
+	it("matches a ts written with fewer digits", () => {
+		const t = ticket({ triggerTs: parseSlackTs("1797529305.5") });
+		const m = { ts: parseSlackTs("1797529305.500000"), userId: parseUserId("U1"), userName: "", text: "", isBot: false };
+		expect(isTrigger(t, m)).toBe(true);
+	});
+});
