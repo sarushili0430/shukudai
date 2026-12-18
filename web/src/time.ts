@@ -18,8 +18,10 @@ export function clock(t: number, now: number): string {
 	const d = new Date(t);
 	const n = new Date(now);
 	const hm = `${d.getHours()}:${two(d.getMinutes())}`;
-	if (d.toDateString() === n.toDateString()) return hm;
-	const y = new Date(now - DAY);
-	if (d.toDateString() === y.toDateString()) return `昨日 ${hm}`;
-	return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+	const day = (offset: number) => new Date(n.getFullYear(), n.getMonth(), n.getDate() + offset).toDateString();
+	if (d.toDateString() === day(0)) return hm;
+	if (d.toDateString() === day(-1)) return `昨日 ${hm}`;
+	if (d.toDateString() === day(1)) return `明日 ${hm}`;
+	const md = `${d.getMonth() + 1}/${d.getDate()}`;
+	return d.getFullYear() === n.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}/${md} ${hm}`;
 }
