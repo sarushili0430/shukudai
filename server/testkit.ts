@@ -27,7 +27,6 @@ export function harness(controls: Partial<FakeControls> = {}) {
 	const runner = createFakeRunner(slack, controls, now);
 	let seq = 0;
 
-	// A message `minutesAgo` before the current clock.
 	const say = (m: Partial<FakeMessage> & { text: string; minutesAgo: number }): FakeMessage => {
 		const sec = Math.floor((clock - m.minutesAgo * MINUTE) / 1000);
 		const message: FakeMessage = {

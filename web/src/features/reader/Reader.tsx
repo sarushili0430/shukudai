@@ -119,7 +119,6 @@ function ActionButton(props: Props & { type: TicketCommand; label: string; class
 	);
 }
 
-// The reply as it will be sent. It sits right under the message it answers and holds the next step.
 function Draft(props: Props) {
 	const { ticket: t, text, edit, draftRef } = props;
 	const drafting = t.status === "drafting";

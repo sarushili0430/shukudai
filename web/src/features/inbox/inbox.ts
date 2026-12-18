@@ -11,7 +11,6 @@ export const TABS: readonly { id: Tab; label: string }[] = [
 	{ id: "done", label: "完了" },
 ];
 
-// Every status is listed in exactly one tab.
 const TAB_OF: Record<TicketStatus, Tab> = {
 	drafting: "todo",
 	open: "todo",
@@ -99,13 +98,11 @@ export function undoLabel(before: TicketStatus, after: TicketStatus): string | n
 	return before === "open" ? "元に戻す" : "未対応に戻す";
 }
 
-// The snoozed tickets and when the first of them comes back, for the empty 未対応 list.
 export function nextWake(tickets: readonly Ticket[]): { count: number; at: number } | null {
 	const times = tickets.flatMap((t) => (t.status === "snoozed" && t.snoozeUntil !== null ? [t.snoozeUntil] : []));
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
 }
 
-// How many tickets the user sent or dismissed since local midnight.
 export function clearedToday(tickets: readonly Ticket[], now: number): number {
 	const midnight = new Date(now).setHours(0, 0, 0, 0);
 	return tickets.filter((t) => (t.status === "sent" || t.status === "dismissed") && t.updatedAt >= midnight).length;
@@ -166,7 +163,6 @@ export function reduce(s: Inbox, e: InboxEvent): Inbox {
 	}
 }
 
-// What the composer shows: the unsaved text, else the server's draft.
 export const shownDraft = (s: Inbox, t: Ticket) => s.edits.get(t.id)?.text ?? t.draft ?? "";
 
 export const isBusy = (s: Inbox) =>

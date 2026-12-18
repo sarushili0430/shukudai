@@ -102,8 +102,7 @@ export function App() {
 	const now = useNow(30_000);
 	const { toast, show: showToast, close: closeToast } = useToast<{ ticket: Ticket; label: string }>();
 
-	// ---- drafts: debounced per ticket, one save in flight per ticket, retried after the next good refresh
-
+	// Drafts save debounced, one save in flight per ticket. A failed save retries after the next good refresh.
 	const timers = useRef(new Map<TicketId, ReturnType<typeof setTimeout>>());
 	const saving = useRef(new Map<TicketId, Promise<void>>());
 
@@ -154,8 +153,6 @@ export function App() {
 		window.addEventListener("beforeunload", warn);
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [unsaved]);
-
-	// ---- the ticket list
 
 	const refresh = useCallback(async () => {
 		const issued = ++seq.current;
@@ -223,8 +220,6 @@ export function App() {
 		setTab(next);
 		setSelection({ id: null, index: 0 });
 	};
-
-	// ---- actions
 
 	// The action in flight per ticket. The ref answers a second key press before the state has rendered.
 	const acting = useRef(new Map<TicketId, Action["type"]>());

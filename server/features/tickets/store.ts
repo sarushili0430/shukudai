@@ -58,7 +58,6 @@ export function ticketsWithStatus(db: Db, statuses: readonly TicketStatus[]): Ti
 
 const TERMINAL = ["sent", "dismissed", "auto_done"] as const;
 
-// Every live ticket plus the most recent finished ones.
 export function listTickets(db: Db, finishedLimit = 100): Ticket[] {
 	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !(TERMINAL as readonly string[]).includes(s)));
 	const done = db

@@ -16,7 +16,6 @@ import {
 import { breakdown } from "./unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
 
-// syncTimeoutMs: an unfinished run older than this no longer holds the lock, even if its process lives.
 export type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number };
 export type SyncOutcome =
 	| { kind: "done"; runId: number; ok: boolean; error: string | null }
