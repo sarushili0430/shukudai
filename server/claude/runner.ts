@@ -45,7 +45,11 @@ export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
 
 export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
 
-export type Run<R> = { result: R; costUsd: number; durationMs: number };
+// Token counts from the result event, kept to explain what a run cost.
+export type Usage = { cacheWrite: number; cacheRead: number; input: number; output: number; turns: number };
+export const NO_USAGE: Usage = { cacheWrite: 0, cacheRead: 0, input: 0, output: 0, turns: 0 };
+
+export type Run<R> = { result: R; costUsd: number; durationMs: number; usage: Usage };
 
 export interface ClaudeRunner {
 	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
@@ -64,28 +68,40 @@ const SEARCH_TOOLS = [`${SLACK}slack_search_public_and_private`];
 const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
 
-export type ClaudeOutput =
-	| { ok: true; structured: unknown; costUsd: number; durationMs: number }
-	| { ok: false; error: string; costUsd: number; durationMs: number };
+type Measured = { costUsd: number; durationMs: number; usage: Usage };
+export type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
+
+const count = (v: unknown) => (typeof v === "number" ? v : 0);
+
+function usageOf(result: Record<string, unknown>): Usage {
+	const u = (typeof result.usage === "object" && result.usage !== null ? result.usage : {}) as Record<string, unknown>;
+	return {
+		cacheWrite: count(u.cache_creation_input_tokens),
+		cacheRead: count(u.cache_read_input_tokens),
+		input: count(u.input_tokens),
+		output: count(u.output_tokens),
+		turns: count(result.num_turns),
+	};
+}
 
 // stdout of `claude -p --output-format json` is an array of events ending in a "result" event.
 export function parseClaudeOutput(stdout: string): ClaudeOutput {
+	const unmeasured = { costUsd: 0, durationMs: 0, usage: NO_USAGE };
 	let events: unknown;
 	try {
 		events = JSON.parse(stdout);
 	} catch {
-		return { ok: false, error: `claude printed non-JSON output: ${stdout.slice(0, 300)}`, costUsd: 0, durationMs: 0 };
+		return { ok: false, error: `claude printed non-JSON output: ${stdout.slice(0, 300)}`, ...unmeasured };
 	}
 	const list = Array.isArray(events) ? events : [events];
 	const result = list.find((e): e is Record<string, unknown> => typeof e === "object" && e !== null && e.type === "result");
-	if (!result) return { ok: false, error: "claude output has no result event", costUsd: 0, durationMs: 0 };
-	const costUsd = typeof result.total_cost_usd === "number" ? result.total_cost_usd : 0;
-	const durationMs = typeof result.duration_ms === "number" ? result.duration_ms : 0;
+	if (!result) return { ok: false, error: "claude output has no result event", ...unmeasured };
+	const measured = { costUsd: count(result.total_cost_usd), durationMs: count(result.duration_ms), usage: usageOf(result) };
 	if (result.is_error === true || result.structured_output === undefined) {
 		const detail = typeof result.result === "string" ? result.result : String(result.subtype ?? "unknown");
-		return { ok: false, error: `claude run failed: ${detail.slice(0, 500)}`, costUsd, durationMs };
+		return { ok: false, error: `claude run failed: ${detail.slice(0, 500)}`, ...measured };
 	}
-	return { ok: true, structured: result.structured_output, costUsd, durationMs };
+	return { ok: true, structured: result.structured_output, ...measured };
 }
 
 export type RealRunnerOptions = {
@@ -126,7 +142,7 @@ function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOu
 		child.stdout.on("data", (d: Buffer) => (stdout += d));
 		child.stderr.on("data", (d: Buffer) => (stderr += d));
 		const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs);
-		const fail = (error: string) => resolve({ ok: false, error, costUsd: 0, durationMs: Date.now() - started });
+		const fail = (error: string) => resolve({ ok: false, error, costUsd: 0, durationMs: Date.now() - started, usage: NO_USAGE });
 		child.on("error", (err) => {
 			clearTimeout(timer);
 			fail(`could not start claude: ${err.message}`);
@@ -159,6 +175,7 @@ async function run<R>(
 		result: out.ok ? parse(out.structured) : fail(out.error),
 		costUsd: out.costUsd,
 		durationMs: out.durationMs,
+		usage: out.usage,
 	};
 }
 

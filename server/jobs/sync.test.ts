@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, recentRuns } from "../db.ts";
+import { applyEvent, getRaw, RAW_RUNS_KEPT, recentRuns } from "../db.ts";
 import { OVERLAP_SEC } from "../domain/window.ts";
 import { startSend } from "./send.ts";
 import { createSyncer, runSync } from "./sync.ts";
-import { DM_ALICE, MINUTE, harness } from "./testkit.ts";
+import { DM_ALICE, ME, MINUTE, harness } from "./testkit.ts";
 
 describe("sync", () => {
 	it("turns an unreplied mention into an open ticket with a draft", async () => {
@@ -165,6 +165,41 @@ describe("sync", () => {
 		h.reply({ channelId: asked.channelId, threadTs: asked.ts });
 		await runSync(h.deps);
 		expect(h.all()).toMatchObject([{ status: "sending" }]);
+	});
+
+	it("records where every collected message went, per channel kind", async () => {
+		const h = harness();
+		const answered = h.say({ text: "<@UME> もう返した件", minutesAgo: 30 });
+		h.reply({ channelId: answered.channelId, threadTs: answered.ts });
+		h.say({ text: "<@UME> 新しい依頼", minutesAgo: 20 });
+		h.say({ text: "自分のDM", minutesAgo: 12, channelId: DM_ALICE, userId: ME, userName: "自分" });
+		h.say({ text: "DMの質問", minutesAgo: 10, channelId: DM_ALICE });
+		h.say({ text: "DMの補足", minutesAgo: 9, channelId: DM_ALICE });
+		h.say({ text: "通知", minutesAgo: 7, channelId: DM_ALICE, isBot: true });
+		await runSync(h.deps);
+
+		const { breakdown, itemsFound } = recentRuns(h.db)[0]!;
+		expect(itemsFound).toBe(6);
+		expect(breakdown).toMatchObject({
+			total: 6,
+			byKind: {
+				channel: { became_ticket: 1, already_replied: 1 },
+				dm: { became_ticket: 1, merged_into_live_ticket: 1, from_self: 1, from_bot: 1 },
+			},
+		});
+	});
+
+	it("keeps the raw collect output of the latest runs only", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 確認ください", minutesAgo: 5 });
+		for (let i = 0; i < RAW_RUNS_KEPT + 2; i++) {
+			await runSync(h.deps);
+			h.advance(10 * MINUTE);
+		}
+		const [latest] = recentRuns(h.db);
+		expect(getRaw(h.db, latest!.id)).toMatchObject({ runs: [{ name: "search" }], search: { ok: true } });
+		expect(getRaw(h.db, 1)).toBeNull();
+		expect(getRaw(h.db, latest!.id - RAW_RUNS_KEPT + 1)).not.toBeNull();
 	});
 
 	it("runs one sync at a time", async () => {

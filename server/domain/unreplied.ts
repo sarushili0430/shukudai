@@ -1,6 +1,7 @@
 import { conversationKey, replyTarget, ticketKey } from "./ticket.ts";
-import { compareTs, parseSlackTs } from "./types.ts";
+import { CHANNEL_KINDS, compareTs, parseSlackTs } from "./types.ts";
 import type {
+	ChannelKind,
 	CollectedItem,
 	ConversationRead,
 	ConversationRequest,
@@ -26,6 +27,22 @@ export const FATES = [
 ] as const;
 export type Fate = (typeof FATES)[number];
 export type HitFate = { hit: SearchHit; fate: Fate };
+
+export type FateCounts = Record<Fate, number>;
+// Where a sync's messages went, overall and per channel kind. Counts only, never text.
+export type Breakdown = { total: number; byFate: FateCounts; byKind: Record<ChannelKind, FateCounts> };
+
+const zeroCounts = () => Object.fromEntries(FATES.map((f) => [f, 0])) as FateCounts;
+
+export function breakdown(fates: readonly HitFate[]): Breakdown {
+	const byKind = Object.fromEntries(CHANNEL_KINDS.map((k) => [k, zeroCounts()])) as Breakdown["byKind"];
+	const out: Breakdown = { total: fates.length, byFate: zeroCounts(), byKind };
+	for (const { hit, fate } of fates) {
+		out.byFate[fate]++;
+		out.byKind[hit.channelKind][fate]++;
+	}
+	return out;
+}
 
 type Located = Pick<Ticket, "channelId" | "channelKind" | "threadTs" | "triggerTs">;
 

@@ -139,6 +139,12 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。
 8. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
 
+## 観測
+
+- sync の 1 回ごとに、見つけた hit の行き先（fate）を数えて `sync_runs.breakdown_json` に入れる。fate ごとの件数と、`channel`、`dm`、`group_dm` ごとの件数を持つ。本文は入れない。
+- collect と threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
+- `npm run sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
+
 ## ClaudeRunner（`server/claude/runner.ts`）
 
 `claude -p` を起動する場所はここ 1 か所だけにする。環境変数 `SHUKUDAI_CLAUDE=fake` のときは `server/claude/fake.ts` が fixtures から答えを返す。テストと画面の検証は fake で行う。本物の Slack には送らない。
@@ -149,7 +155,8 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 server/domain/      types.ts, ticket.ts, unreplied.ts, window.ts（純粋関数）
 server/claude/      runner.ts, fake.ts, schemas.ts（zod）
 server/jobs/        collect.ts, draft.ts, send.ts, sync.ts
-server/db.ts        node:sqlite、スキーマの作成
+server/db.ts        node:sqlite、スキーマの作成と列の追加
+server/report.ts    sync の内訳の表示（sync:once と sync:report）
 server/api.ts       Hono のルート
 server/index.ts     起動、scheduler、起動時の reconcile
 web/                React + Vite

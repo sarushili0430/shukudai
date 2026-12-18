@@ -11,12 +11,14 @@ const output = (result: object) =>
 	]);
 
 describe("parseClaudeOutput", () => {
-	it("returns structured_output, cost and duration from the result event", () => {
-		expect(parseClaudeOutput(output({ structured_output: { drafts: [] } }))).toEqual({
+	it("returns structured_output, cost, duration and token usage from the result event", () => {
+		const usage = { input_tokens: 4, cache_creation_input_tokens: 12122, cache_read_input_tokens: 20257, output_tokens: 300 };
+		expect(parseClaudeOutput(output({ structured_output: { drafts: [] }, usage, num_turns: 3 }))).toEqual({
 			ok: true,
 			structured: { drafts: [] },
 			costUsd: 0.05,
 			durationMs: 8000,
+			usage: { cacheWrite: 12122, cacheRead: 20257, input: 4, output: 300, turns: 3 },
 		});
 	});
 	it("fails on is_error, on a missing structured_output, and on non-JSON", () => {

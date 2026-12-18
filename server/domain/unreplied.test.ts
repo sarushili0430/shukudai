@@ -14,6 +14,7 @@ import {
 import {
 	answeredTickets,
 	answers,
+	breakdown,
 	conversationsToRead,
 	planTickets,
 	triage,
@@ -185,5 +186,20 @@ describe("planTickets", () => {
 		const b = hit("202.0", { threadTs: null });
 		const { planned } = planTickets([a, b], [read(C1, "201.0", [msg("201.0")]), read(C1, "202.0", [msg("202.0")])], me);
 		expect(planned).toHaveLength(2);
+	});
+});
+
+describe("breakdown", () => {
+	it("counts every fate overall and per channel kind", () => {
+		const dm = hit("301.0", { channelId: D1, channelKind: "dm", threadTs: null });
+		const b = breakdown([
+			{ hit: hit("101.0"), fate: "became_ticket" },
+			{ hit: dm, fate: "already_replied" },
+			{ hit: dm, fate: "from_self" },
+		]);
+		expect(b.total).toBe(3);
+		expect(b.byFate).toMatchObject({ became_ticket: 1, already_replied: 1, from_self: 1, from_bot: 0 });
+		expect(b.byKind.dm).toMatchObject({ already_replied: 1, from_self: 1, became_ticket: 0 });
+		expect(b.byKind.group_dm.became_ticket).toBe(0);
 	});
 });

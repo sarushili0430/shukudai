@@ -18,7 +18,7 @@ import {
 	type TicketStatus,
 	type UserId,
 } from "./domain/types.ts";
-import type { ExistingTickets, PlannedTicket } from "./domain/unreplied.ts";
+import type { Breakdown, ExistingTickets, PlannedTicket } from "./domain/unreplied.ts";
 import type { SearchWindow } from "./domain/window.ts";
 
 export type Db = DatabaseSync;
@@ -72,15 +72,35 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 	collect_cost_usd REAL,
 	collect_duration_ms INTEGER,
 	draft_cost_usd REAL,
-	draft_duration_ms INTEGER
+	draft_duration_ms INTEGER,
+	breakdown_json TEXT
+);
+
+-- The parsed claude output behind a run, for explaining it later. Holds message text, so only the latest few stay.
+CREATE TABLE IF NOT EXISTS sync_run_raw (
+	run_id INTEGER PRIMARY KEY REFERENCES sync_runs (id),
+	raw_json TEXT NOT NULL
 );
 `;
+
+// Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it was.
+const ADDED_COLUMNS = [["sync_runs", "breakdown_json", "TEXT"]] as const;
+
+function addMissingColumns(db: Db): void {
+	for (const [table, column, type] of ADDED_COLUMNS) {
+		const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+		if (!columns.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+	}
+}
+
+export const RAW_RUNS_KEPT = 20;
 
 export function openDb(path: string): Db {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
 	db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
 	db.exec(SCHEMA);
+	addMissingColumns(db);
 	return db;
 }
 
@@ -262,6 +282,7 @@ export type SyncRun = {
 	collectDurationMs: number | null;
 	draftCostUsd: number | null;
 	draftDurationMs: number | null;
+	breakdown: Breakdown | null;
 };
 
 function rowToRun(r: Row): SyncRun {
@@ -282,6 +303,7 @@ function rowToRun(r: Row): SyncRun {
 		collectDurationMs: numOrNull(r.collect_duration_ms!),
 		draftCostUsd: numOrNull(r.draft_cost_usd!),
 		draftDurationMs: numOrNull(r.draft_duration_ms!),
+		breakdown: r.breakdown_json === null ? null : (JSON.parse(str(r.breakdown_json!)) as Breakdown),
 	};
 }
 
@@ -302,12 +324,42 @@ export function recordCollectFailure(db: Db, runId: number, now: number, error: 
 export function recordCollectSuccess(
 	db: Db,
 	runId: number,
-	r: { myUserId: UserId; searchedUntil: number; itemsFound: number; ticketsCreated: number; autoDone: number; cost: number; ms: number },
+	r: {
+		myUserId: UserId;
+		searchedUntil: number;
+		breakdown: Breakdown;
+		ticketsCreated: number;
+		autoDone: number;
+		cost: number;
+		ms: number;
+	},
 ): void {
 	db.prepare(
-		`UPDATE sync_runs SET status = 'ok', my_user_id = ?, searched_until = ?, items_found = ?, tickets_created = ?,
-			auto_done = ?, collect_cost_usd = ?, collect_duration_ms = ? WHERE id = ?`,
-	).run(r.myUserId, r.searchedUntil, r.itemsFound, r.ticketsCreated, r.autoDone, r.cost, r.ms, runId);
+		`UPDATE sync_runs SET status = 'ok', my_user_id = ?, searched_until = ?, items_found = ?, breakdown_json = ?,
+			tickets_created = ?, auto_done = ?, collect_cost_usd = ?, collect_duration_ms = ? WHERE id = ?`,
+	).run(
+		r.myUserId,
+		r.searchedUntil,
+		r.breakdown.total,
+		JSON.stringify(r.breakdown),
+		r.ticketsCreated,
+		r.autoDone,
+		r.cost,
+		r.ms,
+		runId,
+	);
+}
+
+export function recordRaw(db: Db, runId: number, raw: unknown): void {
+	db.prepare("INSERT OR REPLACE INTO sync_run_raw (run_id, raw_json) VALUES (?, ?)").run(runId, JSON.stringify(raw));
+	db.prepare(
+		"DELETE FROM sync_run_raw WHERE run_id NOT IN (SELECT run_id FROM sync_run_raw ORDER BY run_id DESC LIMIT ?)",
+	).run(RAW_RUNS_KEPT);
+}
+
+export function getRaw(db: Db, runId: number): unknown {
+	const row = db.prepare("SELECT raw_json FROM sync_run_raw WHERE run_id = ?").get(runId) as Row | undefined;
+	return row ? JSON.parse(str(row.raw_json!)) : null;
 }
 
 export function recordDraft(

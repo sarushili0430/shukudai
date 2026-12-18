@@ -10,7 +10,7 @@ import {
 	type SlackTs,
 	type UserId,
 } from "../domain/types.ts";
-import type { ClaudeRunner, Run } from "./runner.ts";
+import { NO_USAGE, type ClaudeRunner, type Run } from "./runner.ts";
 
 export type FakeChannel = { id: ChannelId; name: string; kind: ChannelKind };
 
@@ -49,7 +49,7 @@ export type FakeRunner = ClaudeRunner & {
 
 const strip = ({ ts, userId, userName, text, isBot }: FakeMessage): SlackMessage => ({ ts, userId, userName, text, isBot });
 
-const ran = <R>(result: R): Run<R> => ({ result, costUsd: 0, durationMs: 0 });
+const ran = <R>(result: R): Run<R> => ({ result, costUsd: 0, durationMs: 0, usage: NO_USAGE });
 
 export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControls> = {}, now = Date.now): FakeRunner {
 	const ctl: FakeControls = {

@@ -6,10 +6,12 @@ import {
 	recordCollectFailure,
 	recordCollectSuccess,
 	recordDraft,
+	recordRaw,
 	startSyncRun,
 	ticketsWithStatus,
 	type Db,
 } from "../db.ts";
+import { breakdown } from "../domain/unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "../domain/window.ts";
 import { collect } from "./collect.ts";
 import { draftPending } from "./draft.ts";
@@ -42,6 +44,7 @@ export async function runSync({ db, runner, now }: SyncDeps): Promise<SyncOutcom
 
 async function collectAndDraft({ db, runner, now }: SyncDeps, runId: number, window: SearchWindow): Promise<SyncOutcome> {
 	const collected = await collect(db, runner, window, now);
+	recordRaw(db, runId, collected.trace);
 	if (!collected.ok) {
 		recordCollectFailure(db, runId, now(), collected.error, collected.cost, collected.ms);
 		return { runId, ok: false, error: collected.error };
@@ -49,7 +52,7 @@ async function collectAndDraft({ db, runner, now }: SyncDeps, runId: number, win
 	recordCollectSuccess(db, runId, {
 		myUserId: collected.myUserId,
 		searchedUntil: clampSearchedUntil(collected.searchedUntil, window),
-		itemsFound: collected.fates.length,
+		breakdown: breakdown(collected.fates),
 		ticketsCreated: collected.ticketsCreated,
 		autoDone: collected.autoDone,
 		cost: collected.cost,

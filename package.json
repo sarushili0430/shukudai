@@ -11,6 +11,7 @@
     "serve": "node server/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "sync:once": "node server/sync-once.ts",
+    "sync:report": "node server/sync-report.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
