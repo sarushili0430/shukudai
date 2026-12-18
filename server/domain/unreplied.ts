@@ -9,7 +9,8 @@ export type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
 
 // A ticket needs the trigger itself, written by a human other than me, with no later message from me.
 export function unrepliedTrigger(item: CollectedItem, me: UserId): SlackMessage | null {
-	const trigger = item.context.find((m) => m.ts === item.triggerTs);
+	// Numeric match: the model may write "1.5" where Slack wrote "1.500000".
+	const trigger = item.context.find((m) => compareTs(m.ts, item.triggerTs) === 0);
 	if (!trigger || trigger.userId === me || trigger.isBot) return null;
 	return repliedAfter(item.context, me, item.triggerTs) ? null : trigger;
 }

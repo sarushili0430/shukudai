@@ -39,6 +39,9 @@ describe("unrepliedTrigger", () => {
 	it("ignores my messages before the trigger", () => {
 		expect(unrepliedTrigger(item("101.0", [msg("99.0", me), msg("101.0")]), me)).not.toBeNull();
 	});
+	it("finds the trigger even when its ts is written with fewer digits", () => {
+		expect(unrepliedTrigger(item("101.5", [msg("101.500000")]), me)).not.toBeNull();
+	});
 	it("compares ts numerically, not as strings", () => {
 		// "99.0" sorts after "101.0" as a string but is earlier in time.
 		expect(unrepliedTrigger(item("100.5", [msg("100.5"), msg("99.0", me)]), me)).not.toBeNull();
