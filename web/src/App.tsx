@@ -464,6 +464,16 @@ export function App() {
 					<p className="banner failing" role="alert">
 						<IconAlert />
 						<span>{alert}</span>
+						{/* A page that cannot reach the server retries by itself. A failed sync waits for the next interval. */}
+						{loadError === null && (
+							<button
+								className="banner-action"
+								onClick={() => void sync()}
+								aria-busy={inbox.status?.running === true || undefined}
+							>
+								もう一度同期
+							</button>
+						)}
 					</p>
 				)}
 				{draftError && (

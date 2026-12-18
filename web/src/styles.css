@@ -173,6 +173,29 @@ kbd {
 	font-weight: 600;
 }
 
+.banner-action {
+	flex-shrink: 0;
+	align-self: flex-start;
+	margin: -2px 0 -2px 4px;
+	padding: 1px 10px;
+	border: 1px solid color-mix(in srgb, var(--shu) 35%, transparent);
+	border-radius: 7px;
+	background: var(--paper);
+	color: var(--shu-text);
+	font-size: 12.5px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.banner-action:hover {
+	border-color: color-mix(in srgb, var(--shu) 60%, transparent);
+}
+
+.banner-action[aria-busy="true"] {
+	cursor: progress;
+	opacity: 0.6;
+}
+
 .side {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
