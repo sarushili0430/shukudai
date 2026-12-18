@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from "vitest";
+import { createApp } from "./api.ts";
+import { getTicket } from "./db.ts";
+import { createSyncer, runSync } from "./jobs/sync.ts";
+import { ME, harness } from "./jobs/testkit.ts";
+
+async function setup(controls = {}) {
+	const h = harness({ sendDelayMs: 20, ...controls });
+	const asked = h.say({ text: "<@UME> 資料ください", minutesAgo: 10 });
+	await runSync(h.deps);
+	const app = createApp({
+		...h.deps,
+		syncer: createSyncer(h.deps),
+		allowedHosts: ["localhost"],
+		staticRoot: null,
+		mode: "fake",
+		intervalMs: 600_000,
+	});
+	const ticket = h.all()[0]!;
+	const post = (path: string, json: unknown = {}) =>
+		app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) });
+	return { ...h, app, ticket, asked, post };
+}
+
+describe("api", () => {
+	it("a double click on 送信 sends one message", async () => {
+		const s = await setup();
+		const [a, b] = await Promise.all([
+			s.post(`/api/tickets/${s.ticket.id}/send`, { text: "お送りします" }),
+			s.post(`/api/tickets/${s.ticket.id}/send`, { text: "お送りします" }),
+		]);
+		expect([a.status, b.status].sort()).toEqual([202, 409]);
+		await vi.waitFor(() => expect(getTicket(s.db, s.ticket.id)!.status).toBe("sent"));
+		expect(s.slack.messages.filter((m) => m.userId === ME).map((m) => m.text)).toEqual(["お送りします"]);
+		expect(s.runner.calls.send).toBe(1);
+	});
+
+	it("sends the edited text, not the generated draft", async () => {
+		const s = await setup();
+		await s.post(`/api/tickets/${s.ticket.id}/send`, { text: "編集した返信" });
+		await vi.waitFor(() => expect(getTicket(s.db, s.ticket.id)!.sentText).toBe("編集した返信"));
+	});
+
+	it("rejects transitions the table does not allow", async () => {
+		const s = await setup();
+		expect((await s.post(`/api/tickets/${s.ticket.id}/reopen`)).status).toBe(409);
+		expect((await s.post(`/api/tickets/${s.ticket.id}/dismiss`)).status).toBe(200);
+		expect((await s.post(`/api/tickets/${s.ticket.id}/snooze`, { preset: "3h" })).status).toBe(409);
+	});
+
+	it("snoozes until tomorrow 9:00", async () => {
+		const s = await setup();
+		const res = await s.post(`/api/tickets/${s.ticket.id}/snooze`, { preset: "tomorrow_morning" });
+		const { ticket } = (await res.json()) as { ticket: { status: string; snoozeUntil: number } };
+		expect(ticket.status).toBe("snoozed");
+		expect(new Date(ticket.snoozeUntil).getHours()).toBe(9);
+	});
+
+	it("reports consecutive sync failures for the red header", async () => {
+		const s = await setup();
+		s.runner.controls.failCollect = true;
+		await runSync(s.deps);
+		const status = (await (await s.app.request("/api/status")).json()) as { consecutiveFailures: number; lastSuccessAt: number };
+		expect(status.consecutiveFailures).toBe(1);
+		expect(status.lastSuccessAt).not.toBeNull();
+	});
+
+	it("refuses foreign Host headers and non-JSON writes", async () => {
+		const s = await setup();
+		expect((await s.app.request("http://evil.example/api/tickets")).status).toBe(403);
+		const form = await s.app.request(`/api/tickets/${s.ticket.id}/dismiss`, {
+			method: "POST",
+			headers: { "content-type": "text/plain" },
+			body: "x",
+		});
+		expect(form.status).toBe(415);
+		expect(getTicket(s.db, s.ticket.id)!.status).toBe("open");
+	});
+});
