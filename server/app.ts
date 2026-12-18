@@ -1,11 +1,9 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { z } from "zod";
 import type { ClaudeRunner } from "./claude/runner.ts";
 import { myUserId, recentRuns, type Db, type SyncRun } from "./db.ts";
-import { body, respond, ticketId, ticketRoutes } from "./features/tickets/routes.ts";
-import { MAX_TEXT_LENGTH } from "./features/tickets/ticket.ts";
-import { performSend, startSend } from "./jobs/send.ts";
+import { sendRoutes } from "./features/send/routes.ts";
+import { ticketRoutes } from "./features/tickets/routes.ts";
 import type { Syncer } from "./jobs/sync.ts";
 
 export type AppDeps = {
@@ -40,10 +38,8 @@ export function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHeal
 	};
 }
 
-const sendBody = z.object({ text: z.string().max(MAX_TEXT_LENGTH).refine((s) => s.trim().length > 0, "empty") });
-
 export function createApp(deps: AppDeps) {
-	const { db, runner, syncer, now } = deps;
+	const { db, syncer } = deps;
 	const app = new Hono();
 
 	app.use("*", async (c, next) => {
@@ -60,6 +56,7 @@ export function createApp(deps: AppDeps) {
 	});
 
 	app.route("/", ticketRoutes(deps));
+	app.route("/", sendRoutes(deps));
 
 	app.get("/api/status", (c) =>
 		c.json({
@@ -74,17 +71,6 @@ export function createApp(deps: AppDeps) {
 		const run = syncer.trigger();
 		run?.catch((err) => console.error("sync failed", err));
 		return c.json({ started: run !== null }, 202);
-	});
-
-	app.post("/api/tickets/:id/send", async (c) => {
-		const id = ticketId(c);
-		const b = await body(c, sendBody);
-		if (!id || !b) return c.json({ error: "bad request" }, 400);
-		const started = startSend(db, id, b.text, now());
-		if (started.ok) {
-			performSend(db, runner, id, now).catch((err) => console.error("send failed", id, err));
-		}
-		return respond(c, started, 202);
 	});
 
 	if (deps.staticRoot) {

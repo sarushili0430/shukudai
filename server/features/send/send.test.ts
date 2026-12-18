@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { PostTarget } from "../claude/runner.ts";
-import { getTicket } from "../features/tickets/store.ts";
-import { parseChannelId, parseSlackTs, parseUserId } from "../slack.ts";
-import { ME, harness } from "../testkit.ts";
+import type { PostTarget } from "../../claude/runner.ts";
+import { runSync } from "../../jobs/sync.ts";
+import { parseChannelId, parseSlackTs, parseUserId } from "../../slack.ts";
+import { ME, harness } from "../../testkit.ts";
+import { getTicket } from "../tickets/store.ts";
 import { afterCheck, afterPost, performSend, reconcileSending, sameText, startSend } from "./send.ts";
-import { runSync } from "./sync.ts";
 
 const ts = parseSlackTs;
 

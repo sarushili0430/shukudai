@@ -2,9 +2,9 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { getRaw, RAW_RUNS_KEPT, recentRuns } from "../db.ts";
 import { OVERLAP_SEC } from "../domain/window.ts";
+import { startSend } from "../features/send/send.ts";
 import { applyEvent } from "../features/tickets/store.ts";
 import { DM_ALICE, ME, MINUTE, harness } from "../testkit.ts";
-import { startSend } from "./send.ts";
 import { createSyncer, runSync } from "./sync.ts";
 
 describe("sync", () => {
