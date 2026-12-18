@@ -149,7 +149,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 
 ## sync を重ねない
 
-サーバーの scheduler と `npm run sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
+サーバーの scheduler と `pnpm sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
 
 - sync は `finished_at` が入るまで実行中とみなす。`status` は collect が終わった時点で `ok` になるが、その後の draft もまだ同じ sync の中にある。
 - 実行中の行に、その sync を動かしているプロセスの `pid` を入れる。行が鍵を持つのは、そのプロセスが生きていて、`SHUKUDAI_SYNC_TIMEOUT_MIN`（既定 60 分）より新しいときだけ。プロセスが落ちて残った行は鍵を持たないので、次の sync がすぐ引き継ぎ、その行を `interrupted` で閉じる。
@@ -160,7 +160,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 
 - sync の 1 回ごとに、見つけた hit の行き先（fate）を数えて `sync_runs.breakdown_json` に入れる。fate ごとの件数と、`channel`、`dm`、`group_dm` ごとの件数を持つ。本文は入れない。
 - collect と threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
-- `npm run sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
+- `pnpm sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
 
 ## ClaudeRunner（`server/claude/runner.ts`）
 

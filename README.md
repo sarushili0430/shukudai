@@ -9,19 +9,19 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 ## 必要なもの
 
 - macOS
-- Node.js 26 以上
+- Node.js 26 以上と pnpm（`corepack enable pnpm` で入ります）
 - Claude Code（`claude`）。claude.ai にログインし、claude.ai の Slack コネクターを接続しておく
 
 `claude mcp list` で `claude.ai Slack` が `Connected` になっていれば準備できています。
 
 ## 使い方
 
-1. `npm install` を実行します。
-2. `npm run sync:once` を実行し、1 回だけ同期します。初回は過去 3 日分を検索します。
-3. `npm start` を実行し、http://127.0.0.1:4870 を開きます。
+1. `pnpm install` を実行します。
+2. `pnpm sync:once` を実行し、1 回だけ同期します。初回は過去 3 日分を検索します。
+3. `pnpm start` を実行し、http://127.0.0.1:4870 を開きます。
 4. 常駐させるときは `scripts/install-launchd.sh` を実行します。止めるときは `scripts/uninstall-launchd.sh` を実行します。
 
-本物の Slack に触れずに画面を試すときは、`SHUKUDAI_CLAUDE=fake npm start` を実行します。テスト用の架空のチケットが表示されます。
+本物の Slack に触れずに画面を試すときは、`SHUKUDAI_CLAUDE=fake pnpm start` を実行します。テスト用の架空のチケットが表示されます。
 
 ## 設定
 
