@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, elapsed, overdue } from "./time.ts";
+import { ageTone, clock, elapsed } from "./time.ts";
 
 // Local wall-clock times, so the expectations hold in any TZ.
 const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -31,7 +31,7 @@ describe("clock", () => {
 	});
 });
 
-describe("elapsed and overdue", () => {
+describe("elapsed and ageTone", () => {
 	it("counts minutes, hours, then days", () => {
 		expect(elapsed(NOW - 30_000, NOW)).toBe("1分");
 		expect(elapsed(NOW - 59 * 60_000, NOW)).toBe("59分");
@@ -39,8 +39,15 @@ describe("elapsed and overdue", () => {
 		expect(elapsed(NOW - 49 * 3600_000, NOW)).toBe("2日");
 	});
 
-	it("marks a day without a reply as overdue", () => {
-		expect(overdue(NOW - 24 * 3600_000 + 1, NOW)).toBe(false);
-		expect(overdue(NOW - 24 * 3600_000, NOW)).toBe(true);
+	it("warms at 3 hours, again at 8, and marks a day without a reply as overdue", () => {
+		const waited = (ms: number) => ageTone(NOW - ms, NOW);
+		expect(waited(0)).toBe("fresh");
+		expect(waited(3 * 3600_000 - 1)).toBe("fresh");
+		expect(waited(3 * 3600_000)).toBe("warm");
+		expect(waited(8 * 3600_000 - 1)).toBe("warm");
+		expect(waited(8 * 3600_000)).toBe("hot");
+		expect(waited(24 * 3600_000 - 1)).toBe("hot");
+		expect(waited(24 * 3600_000)).toBe("overdue");
+		expect(waited(5 * 24 * 3600_000)).toBe("overdue");
 	});
 });

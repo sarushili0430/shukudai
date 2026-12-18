@@ -617,7 +617,7 @@ function TicketList(props: {
 											{props.tab === "done" ? (
 												<span className="done-label">{doneLabel(t)}</span>
 											) : (
-												<Age from={t.receivedAt} now={props.now} />
+												<Age ticket={t} now={props.now} />
 											)}
 										</span>
 										<span className="row-summary">{t.summary ?? slackText(triggerText(t), props.me)}</span>

@@ -7,7 +7,7 @@ import { foldThread, isTrigger, kindLabel, sendable, tabOf, type Edit, type Save
 import { capFor } from "./keys.ts";
 import { Kbd } from "./overlays.tsx";
 import { slackText } from "./slackText.ts";
-import { clock, elapsed, overdue } from "./time.ts";
+import { ageTone, clock, elapsed } from "./time.ts";
 
 export type TicketCommand = "send" | "snooze" | "dismiss" | "reopen";
 
@@ -30,10 +30,12 @@ const replyPlace = (t: Ticket) =>
 
 export const dismissLabel = (t: Ticket) => (t.kind === "action" ? "完了にする" : "対応不要");
 
-export function Age({ from, now, suffix = "" }: { from: number; now: number; suffix?: string }) {
+// How long the ticket has waited. The pill warms while a reply is owed, so one classed as needing none stays grey.
+export function Age({ ticket: t, now, suffix = "" }: { ticket: Ticket; now: number; suffix?: string }) {
+	const tone = t.status === "not_needed" ? "fresh" : ageTone(t.receivedAt, now);
 	return (
-		<span className={overdue(from, now) ? "age overdue" : "age"} title={`${clock(from, now)}に受信`}>
-			{elapsed(from, now)}
+		<span className={`age ${tone}`} title={`${clock(t.receivedAt, now)}に受信`}>
+			{elapsed(t.receivedAt, now)}
 			{suffix}
 		</span>
 	);
@@ -103,7 +105,7 @@ export function Reader(props: Props) {
 						<span>
 							{t.authorName} さんから {clock(t.receivedAt, now)} に受信
 						</span>
-						{!finished && <Age from={t.receivedAt} now={now} suffix="経過" />}
+						{!finished && <Age ticket={t} now={now} suffix="経過" />}
 					</p>
 				</header>
 				<Thread ticket={t} me={props.me} now={now} />

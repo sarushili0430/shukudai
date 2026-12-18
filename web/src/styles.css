@@ -1,5 +1,6 @@
 /* 墨と朱: black ink on white paper, and the teacher's red pen for the two things that deserve it,
-   a reply that has waited too long and the 花丸 when nothing is left. */
+   a reply that has waited a day and the 花丸 when nothing is left. A reply on its way there warms
+   through amber and orange first. */
 :root {
 	--paper: #ffffff;
 	--desk: #f5f5f6;
@@ -12,6 +13,12 @@
 	--hover: rgb(22 23 27 / 0.05);
 	--shu: #cf3a22;
 	--shu-wash: #fdeeea;
+	--warm: #8a5d00;
+	--warm-wash: #faf1dc;
+	--hot: #a8460e;
+	--hot-wash: #fcebdf;
+	/* --shu as small text on its wash, dark enough to read. */
+	--shu-text: #b8361f;
 	--on-ink: #ffffff;
 	--scrim: rgb(22 23 27 / 0.22);
 	--lift:
@@ -43,6 +50,11 @@
 		--hover: rgb(237 237 240 / 0.06);
 		--shu: #ff7d66;
 		--shu-wash: #3a1d17;
+		--warm: #e2b65a;
+		--warm-wash: #2c2615;
+		--hot: #f29a62;
+		--hot-wash: #36221a;
+		--shu-text: #ff7d66;
 		--on-ink: #16171b;
 		--scrim: rgb(0 0 0 / 0.5);
 		--lift: 0 0 0 1px rgb(237 237 240 / 0.14), 0 14px 30px -12px rgb(0 0 0 / 0.6);
@@ -359,14 +371,38 @@ kbd {
 	font-size: 12px;
 }
 
-/* Waiting time. A day without a reply is overdue homework, and gets the red pen. */
+/* Waiting time, as a pill that warms while a reply is owed. A fresh one has no fill in the list,
+   so only the rows that have waited a while catch the eye. */
 .age {
+	padding: 0 7px;
+	border-radius: 999px;
 	font-variant-numeric: tabular-nums;
+	line-height: 20px;
+	white-space: nowrap;
+}
+
+.row-head .age {
+	margin-right: -3px;
+	font-size: 11.5px;
+}
+
+.age:not(.fresh) {
+	font-weight: 600;
+}
+
+.age.warm {
+	background: var(--warm-wash);
+	color: var(--warm);
+}
+
+.age.hot {
+	background: var(--hot-wash);
+	color: var(--hot);
 }
 
 .age.overdue {
-	color: var(--shu);
-	font-weight: 600;
+	background: var(--shu-wash);
+	color: var(--shu-text);
 }
 
 .row-summary {
@@ -600,14 +636,11 @@ kbd {
 
 .from .age {
 	padding: 1px 8px;
-	border-radius: 999px;
-	background: var(--chip);
 	font-size: 12px;
-	white-space: nowrap;
 }
 
-.from .age.overdue {
-	background: var(--shu-wash);
+.from .age.fresh {
+	background: var(--chip);
 }
 
 .thread {
