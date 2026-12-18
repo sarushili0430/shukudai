@@ -136,7 +136,7 @@ const postWire = z.object({
 });
 
 const jsonSchema = (schema: z.ZodType) => {
-	const { $schema: _, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+	const { $schema: _, ...rest } = z.toJSONSchema(schema);
 	return rest;
 };
 

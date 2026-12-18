@@ -65,7 +65,7 @@ const holdsLock = (r: SyncRun, now: number, staleMs: number) =>
 	r.finishedAt === null && r.pid !== null && now - r.startedAt < staleMs && pidAlive(r.pid);
 
 const unfinishedRuns = (db: Db) =>
-	(db.prepare("SELECT * FROM sync_runs WHERE finished_at IS NULL").all() as Row[]).map(rowToRun);
+	db.prepare("SELECT * FROM sync_runs WHERE finished_at IS NULL").all().map(rowToRun);
 
 export const syncLockHolder = (db: Db, now: number, staleMs: number): SyncRun | null =>
 	unfinishedRuns(db).find((r) => holdsLock(r, now, staleMs)) ?? null;
@@ -145,7 +145,7 @@ export function recordRaw(db: Db, runId: number, raw: unknown): void {
 }
 
 export function getRaw(db: Db, runId: number): unknown {
-	const row = db.prepare("SELECT raw_json FROM sync_run_raw WHERE run_id = ?").get(runId) as Row | undefined;
+	const row = db.prepare("SELECT raw_json FROM sync_run_raw WHERE run_id = ?").get(runId);
 	return row ? JSON.parse(str(row.raw_json!)) : null;
 }
 
@@ -163,12 +163,12 @@ export function recordDraft(
 function lastSearchedUntil(db: Db): number | null {
 	const row = db
 		.prepare("SELECT searched_until FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1")
-		.get() as Row | undefined;
+		.get();
 	return row ? numOrNull(row.searched_until!) : null;
 }
 
 export function recentRuns(db: Db, limit = 20): SyncRun[] {
-	return (db.prepare("SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map(rowToRun);
+	return db.prepare("SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?").all(limit).map(rowToRun);
 }
 
 export function failRun(db: Db, runId: number, now: number, error: string): void {

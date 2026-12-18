@@ -45,24 +45,24 @@ function rowToTicket(r: Row): Ticket {
 }
 
 export function getTicket(db: Db, id: TicketId): Ticket | null {
-	const row = db.prepare("SELECT * FROM tickets WHERE id = ?").get(id) as Row | undefined;
+	const row = db.prepare("SELECT * FROM tickets WHERE id = ?").get(id);
 	return row ? rowToTicket(row) : null;
 }
 
 export function ticketsWithStatus(db: Db, statuses: readonly TicketStatus[]): Ticket[] {
 	const rows = db
 		.prepare(`SELECT * FROM tickets WHERE status IN (${statuses.map(() => "?").join(",")}) ORDER BY received_at`)
-		.all(...statuses) as Row[];
+		.all(...statuses);
 	return rows.map(rowToTicket);
 }
 
-const TERMINAL = ["sent", "dismissed", "auto_done"] as const;
+const TERMINAL: readonly TicketStatus[] = ["sent", "dismissed", "auto_done"];
 
 export function listTickets(db: Db): Ticket[] {
-	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !(TERMINAL as readonly string[]).includes(s)));
+	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !TERMINAL.includes(s)));
 	const done = db
 		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(TERMINAL)}) ORDER BY updated_at DESC LIMIT 100`)
-		.all() as Row[];
+		.all();
 	return [...live, ...done.map(rowToTicket)];
 }
 
@@ -74,7 +74,7 @@ export type ExistingTickets = {
 };
 
 export function existingTickets(db: Db): ExistingTickets {
-	const rows = db.prepare("SELECT id, channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all() as Row[];
+	const rows = db.prepare("SELECT id, channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all();
 	const keys = new Set<string>();
 	const claimed = new Map<string, TicketId>();
 	for (const r of rows) {

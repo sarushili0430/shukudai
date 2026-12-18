@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { TICKET_KINDS, TICKET_STATUSES } from "./features/tickets/ticket.ts";
 import { CHANNEL_KINDS, parseUserId, type UserId } from "./slack.ts";
 
@@ -75,7 +75,7 @@ const ADDED_COLUMNS = [
 
 function addMissingColumns(db: Db): void {
 	for (const [table, column, type] of ADDED_COLUMNS) {
-		const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+		const columns = db.prepare(`PRAGMA table_info(${table})`).all();
 		if (!columns.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
 	}
 }
@@ -101,16 +101,16 @@ export function tx<T>(db: Db, fn: () => T): T {
 	}
 }
 
-export type Row = Record<string, SQLInputValue>;
+export type Row = Record<string, SQLOutputValue>;
 
-export const str = (v: SQLInputValue) => v as string;
-export const strOrNull = (v: SQLInputValue) => (v === null ? null : (v as string));
-export const numOrNull = (v: SQLInputValue) => (v === null ? null : Number(v));
+export const str = (v: SQLOutputValue) => v as string;
+export const strOrNull = (v: SQLOutputValue) => (v === null ? null : (v as string));
+export const numOrNull = (v: SQLOutputValue) => (v === null ? null : Number(v));
 
 // My Slack user id, from the latest successful sync. Here rather than in features/sync because send reads it too.
 export function myUserId(db: Db): UserId | null {
 	const row = db
 		.prepare("SELECT my_user_id FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1")
-		.get() as Row | undefined;
+		.get();
 	return row?.my_user_id ? parseUserId(str(row.my_user_id)) : null;
 }
