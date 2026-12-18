@@ -179,7 +179,12 @@ server/features/tickets/    ticket.ts（チケットの型と状態遷移）, st
 server/features/send/       send.ts（check と post）, routes.ts
 server/features/sync/       sync.ts, collect.ts, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
                             routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts
-web/                        React + Vite
+web/src/App.tsx             画面の骨組み。状態、データの読み込み、キー操作の振り分け、レイアウト
+web/src/api.ts, poll.ts     HTTP クライアントと、リクエストを重ねないポーリング
+web/src/ui/                 チケットを知らない部品。icons, Kbd, Modal, Toast, useNow, time.ts, slackText.ts
+web/src/features/inbox/     inbox.ts（タブ、グループ、選択、reducer）, TicketList, SyncFoot, Empty, Age
+web/src/features/reader/    Reader, Thread, SnoozeDialog
+web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
 prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
 launchd/                    plist のテンプレートと install スクリプト
 ```
