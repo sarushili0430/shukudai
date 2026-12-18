@@ -11,7 +11,7 @@ export type SyncHealth = {
 	consecutiveFailures: number;
 };
 
-export function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHealth {
+function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHealth {
 	const finished = runs.filter((r) => r.status !== "running");
 	const lastOk = finished.find((r) => r.status === "ok");
 	const failures = lastOk ? finished.indexOf(lastOk) : finished.length;

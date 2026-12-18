@@ -6,7 +6,7 @@ export type Status = SyncHealth & { myUserId: string | null; mode: "real" | "fak
 export type SnoozePreset = "3h" | "tomorrow_morning";
 
 // A failed request. status is null when the server could not be reached; code is the server's {"error": ...}.
-export class ApiError extends Error {
+class ApiError extends Error {
 	readonly status: number | null;
 	readonly code: string | null;
 	constructor(status: number | null, code: string | null) {

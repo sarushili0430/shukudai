@@ -160,7 +160,7 @@ export function recordDraft(
 	).run(now, r.drafted, r.cost, r.ms, r.error, runId);
 }
 
-export function lastSearchedUntil(db: Db): number | null {
+function lastSearchedUntil(db: Db): number | null {
 	const row = db
 		.prepare("SELECT searched_until FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1")
 		.get() as Row | undefined;

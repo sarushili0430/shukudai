@@ -5,7 +5,7 @@ import type { Ticket } from "./features/tickets/ticket.ts";
 import { parseChannelId, parseSlackTs, parseUserId, type SlackTs } from "./slack.ts";
 
 export const ME = parseUserId("UME");
-export const ALICE = parseUserId("UALICE");
+const ALICE = parseUserId("UALICE");
 export const DEV = parseChannelId("CDEV");
 export const DM_ALICE = parseChannelId("DALICE");
 

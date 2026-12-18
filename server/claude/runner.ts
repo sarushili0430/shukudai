@@ -164,18 +164,16 @@ async function run<R>(
 	opts: RealRunnerOptions,
 	inv: Invocation,
 	parse: (raw: unknown) => R,
-	fail: (error: string) => R,
-): Promise<Run<R>> {
+): Promise<Run<R | { ok: false; error: string }>> {
 	const out = await spawnClaude(opts, inv);
 	return {
-		result: out.ok ? parse(out.structured) : fail(out.error),
+		result: out.ok ? parse(out.structured) : { ok: false, error: out.error },
 		costUsd: out.costUsd,
 		durationMs: out.durationMs,
 		usage: out.usage,
 	};
 }
 
-const failed = (error: string) => ({ ok: false as const, error });
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
@@ -191,7 +189,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseCollect,
-				failed,
 			),
 		threads: (input) =>
 			run(
@@ -204,7 +201,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseThreads,
-				failed,
 			),
 		draft: (input) =>
 			run(
@@ -220,7 +216,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: true,
 				},
 				parseDraft,
-				failed,
 			),
 		check: (input) =>
 			run(
@@ -233,7 +228,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseCheck,
-				failed,
 			),
 		post: (input) =>
 			run(
@@ -246,7 +240,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parsePost,
-				failed,
 			),
 	};
 }

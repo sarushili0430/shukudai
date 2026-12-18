@@ -74,7 +74,7 @@ export const isTrigger = (t: Ticket, m: SlackMessage) => compareTs(m.ts, t.trigg
 export const triggerText = (t: Ticket) => t.context.find((m) => isTrigger(t, m))?.text ?? "";
 
 // Only a ticket that can still be sent has a composer to type into.
-export const canSend = (s: TicketStatus) => canApply(s, "send_started");
+const canSend = (s: TicketStatus) => canApply(s, "send_started");
 
 // The server refuses an empty reply or one over the limit, so the send control never offers them.
 export const sendable = (t: Ticket, text: string) =>

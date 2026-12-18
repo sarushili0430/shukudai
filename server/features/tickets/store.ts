@@ -58,11 +58,11 @@ export function ticketsWithStatus(db: Db, statuses: readonly TicketStatus[]): Ti
 
 const TERMINAL = ["sent", "dismissed", "auto_done"] as const;
 
-export function listTickets(db: Db, finishedLimit = 100): Ticket[] {
+export function listTickets(db: Db): Ticket[] {
 	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !(TERMINAL as readonly string[]).includes(s)));
 	const done = db
-		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(TERMINAL)}) ORDER BY updated_at DESC LIMIT ?`)
-		.all(finishedLimit) as Row[];
+		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(TERMINAL)}) ORDER BY updated_at DESC LIMIT 100`)
+		.all() as Row[];
 	return [...live, ...done.map(rowToTicket)];
 }
 

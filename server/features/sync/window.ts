@@ -1,5 +1,5 @@
 // All values here are unix seconds, the unit Slack search takes.
-export const INITIAL_LOOKBACK_SEC = 3 * 24 * 60 * 60;
+const INITIAL_LOOKBACK_SEC = 3 * 24 * 60 * 60;
 // Search indexing lags, so each window reaches back past the previous one.
 export const OVERLAP_SEC = 15 * 60;
 
