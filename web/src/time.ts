@@ -9,8 +9,16 @@ export function elapsed(from: number, now: number): string {
 	return `${Math.floor(d / DAY)}日`;
 }
 
-// A day without a reply is overdue homework.
-export const overdue = (from: number, now: number) => now - from >= DAY;
+// How long a message has waited, as the step its age pill has warmed to. A day without a reply is overdue homework.
+export type AgeTone = "fresh" | "warm" | "hot" | "overdue";
+
+export function ageTone(from: number, now: number): AgeTone {
+	const d = now - from;
+	if (d >= DAY) return "overdue";
+	if (d >= 8 * HOUR) return "hot";
+	if (d >= 3 * HOUR) return "warm";
+	return "fresh";
+}
 
 const two = (n: number) => String(n).padStart(2, "0");
 

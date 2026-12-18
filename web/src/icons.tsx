@@ -1,0 +1,67 @@
+import type { ReactNode } from "react";
+
+const icon = (children: ReactNode) => () => (
+	<svg
+		className="icon"
+		viewBox="0 0 16 16"
+		width="16"
+		height="16"
+		fill="none"
+		stroke="currentColor"
+		strokeWidth="1.5"
+		strokeLinecap="round"
+		strokeLinejoin="round"
+		aria-hidden="true"
+	>
+		{children}
+	</svg>
+);
+
+export const IconUp = icon(<path d="M8 12.5v-9M4 7l4-4 4 4" />);
+export const IconDown = icon(<path d="M8 3.5v9M4 9l4 4 4-4" />);
+export const IconOut = icon(<path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5 7 9" />);
+export const IconSync = icon(<path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1M12.5 2v3h-3M3.5 14v-3h3" />);
+export const IconClock = icon(
+	<>
+		<circle cx="8" cy="8" r="5.5" />
+		<path d="M8 5v3.2l2 1.3" />
+	</>,
+);
+export const IconCheck = icon(<path d="m3.5 8.5 3 3 6-7" />);
+export const IconClose = icon(<path d="m4 4 8 8M12 4l-8 8" />);
+export const IconPencil = icon(<path d="M10.5 3 13 5.5 5.5 13H3v-2.5zM9 4.5 11.5 7" />);
+export const IconAlert = icon(
+	<>
+		<path d="M8 2.5 14 13H2z" />
+		<path d="M8 6.5v3M8 11.3v.2" />
+	</>,
+);
+export const IconFold = icon(<path d="m4 6 4 4 4-4" />);
+
+// 花丸: the spiral-and-petals mark a teacher draws on finished homework. One stroke, so it can be drawn in.
+const HANAMARU = (() => {
+	const at = (r: number, a: number) => `${(50 + r * Math.cos(a)).toFixed(1)} ${(50 + r * Math.sin(a)).toFixed(1)}`;
+	const turns = 2.6;
+	const steps = 96;
+	const reach = 20;
+	const start = -Math.PI / 2;
+	const spiral = Array.from({ length: steps + 1 }, (_, i) => {
+		const t = i / steps;
+		return at(2 + t * (reach - 2), start + t * turns * 2 * Math.PI);
+	});
+	const petals = 6;
+	const end = start + turns * 2 * Math.PI;
+	const chord = 2 * reach * Math.sin(Math.PI / petals);
+	const r = (chord * 0.57).toFixed(1);
+	const loops = Array.from(
+		{ length: petals },
+		(_, i) => `A${r} ${r} 0 1 1 ${at(reach, end + ((i + 1) / petals) * 2 * Math.PI)}`,
+	);
+	return `M${spiral[0]} L${spiral.slice(1).join(" ")} ${loops.join(" ")}`;
+})();
+
+export const Hanamaru = () => (
+	<svg className="hanamaru" viewBox="0 0 100 100" width="128" height="128" fill="none" aria-hidden="true">
+		<path d={HANAMARU} pathLength={1} />
+	</svg>
+);
