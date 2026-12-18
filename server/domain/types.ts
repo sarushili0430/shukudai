@@ -103,3 +103,10 @@ export type Ticket = {
 	createdAt: number;
 	updatedAt: number;
 };
+
+export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string };
+export type DraftResult = { ok: true; drafts: DraftOutput[] } | { ok: false; error: string };
+
+export type SendResult =
+	| { ok: true; outcome: "sent" | "already_posted"; ts: SlackTs; postedText: string }
+	| { ok: false; error: string };
