@@ -1,0 +1,256 @@
+// The only place that spawns claude -p.
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type {
+	ChannelId,
+	ChannelKind,
+	CheckResult,
+	CollectResult,
+	ConversationRequest,
+	DraftResult,
+	PostResult,
+	SlackMessage,
+	SlackTs,
+	ThreadsResult,
+	TicketId,
+	UserId,
+} from "../domain/types.ts";
+import type { PostTarget } from "../domain/ticket.ts";
+import {
+	CHECK_JSON_SCHEMA,
+	COLLECT_JSON_SCHEMA,
+	DRAFT_JSON_SCHEMA,
+	POST_JSON_SCHEMA,
+	THREADS_JSON_SCHEMA,
+	parseCheck,
+	parseCollect,
+	parseDraft,
+	parsePost,
+	parseThreads,
+} from "./schemas.ts";
+
+export type CollectInput = { afterSec: number; beforeSec: number };
+export type ThreadsInput = { conversations: ConversationRequest[] };
+
+export type DraftTicket = {
+	ticketId: TicketId;
+	channelName: string;
+	channelKind: ChannelKind;
+	authorName: string;
+	triggerTs: SlackTs;
+	context: SlackMessage[];
+};
+export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
+
+export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
+
+// Token counts from the result event, kept to explain what a run cost.
+export type Usage = { cacheWrite: number; cacheRead: number; input: number; output: number; turns: number };
+export const NO_USAGE: Usage = { cacheWrite: 0, cacheRead: 0, input: 0, output: 0, turns: 0 };
+
+export type Run<R> = { result: R; costUsd: number; durationMs: number; usage: Usage };
+
+export interface ClaudeRunner {
+	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
+	collect(input: CollectInput): Promise<Run<CollectResult>>;
+	// Reads the conversations of new candidates only.
+	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
+	draft(input: DraftInput): Promise<Run<DraftResult>>;
+	// Reads the reply conversation. Has no tool that writes.
+	check(input: CheckInput): Promise<Run<CheckResult>>;
+	// Posts the text. Has no tool that reads, and its input holds nothing read from Slack.
+	post(input: PostTarget): Promise<Run<PostResult>>;
+}
+
+const SLACK = "mcp__claude_ai_Slack__";
+const SEARCH_TOOLS = [`${SLACK}slack_search_public_and_private`];
+const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
+const POST_TOOLS = [`${SLACK}slack_send_message`];
+
+type Measured = { costUsd: number; durationMs: number; usage: Usage };
+export type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
+
+const count = (v: unknown) => (typeof v === "number" ? v : 0);
+
+function usageOf(result: Record<string, unknown>): Usage {
+	const u = (typeof result.usage === "object" && result.usage !== null ? result.usage : {}) as Record<string, unknown>;
+	return {
+		cacheWrite: count(u.cache_creation_input_tokens),
+		cacheRead: count(u.cache_read_input_tokens),
+		input: count(u.input_tokens),
+		output: count(u.output_tokens),
+		turns: count(result.num_turns),
+	};
+}
+
+// stdout of `claude -p --output-format json` is an array of events ending in a "result" event.
+export function parseClaudeOutput(stdout: string): ClaudeOutput {
+	const unmeasured = { costUsd: 0, durationMs: 0, usage: NO_USAGE };
+	let events: unknown;
+	try {
+		events = JSON.parse(stdout);
+	} catch {
+		return { ok: false, error: `claude printed non-JSON output: ${stdout.slice(0, 300)}`, ...unmeasured };
+	}
+	const list = Array.isArray(events) ? events : [events];
+	const result = list.find((e): e is Record<string, unknown> => typeof e === "object" && e !== null && e.type === "result");
+	if (!result) return { ok: false, error: "claude output has no result event", ...unmeasured };
+	const measured = { costUsd: count(result.total_cost_usd), durationMs: count(result.duration_ms), usage: usageOf(result) };
+	if (result.is_error === true || result.structured_output === undefined) {
+		const detail = typeof result.result === "string" ? result.result : String(result.subtype ?? "unknown");
+		return { ok: false, error: `claude run failed: ${detail.slice(0, 500)}`, ...measured };
+	}
+	return { ok: true, structured: result.structured_output, ...measured };
+}
+
+export type RealRunnerOptions = {
+	bin: string;
+	cwd: string;
+	promptsDir: string;
+	// collect covers the search and threads runs, send the check and post runs.
+	models: { collect: string; draft: string; send: string };
+	timeoutMs: number;
+};
+
+type Invocation = { prompt: string; model: string; schema: object; allowedTools: string[]; noMcp: boolean };
+
+function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOutput> {
+	// The prompt must come before --allowedTools, or the CLI reads it as a tool name.
+	const args = ["-p", inv.prompt];
+	if (inv.allowedTools.length > 0) args.push("--allowedTools", inv.allowedTools.join(","));
+	// Draft gets no MCP servers at all, so Slack is absent rather than merely denied.
+	if (inv.noMcp) args.push("--strict-mcp-config");
+	args.push(
+		"--disable-slash-commands",
+		"--setting-sources",
+		"",
+		"--no-session-persistence",
+		"--model",
+		inv.model,
+		"--output-format",
+		"json",
+		"--json-schema",
+		JSON.stringify(inv.schema),
+	);
+	mkdirSync(opts.cwd, { recursive: true });
+	const started = Date.now();
+	return new Promise((resolve) => {
+		const child = spawn(opts.bin, args, { cwd: opts.cwd, stdio: ["ignore", "pipe", "pipe"] });
+		let stdout = "";
+		let stderr = "";
+		child.stdout.on("data", (d: Buffer) => (stdout += d));
+		child.stderr.on("data", (d: Buffer) => (stderr += d));
+		const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs);
+		const fail = (error: string) => resolve({ ok: false, error, costUsd: 0, durationMs: Date.now() - started, usage: NO_USAGE });
+		child.on("error", (err) => {
+			clearTimeout(timer);
+			fail(`could not start claude: ${err.message}`);
+		});
+		child.on("close", (code, signal) => {
+			clearTimeout(timer);
+			if (signal) return fail(`claude killed by ${signal} after ${Date.now() - started}ms`);
+			const out = parseClaudeOutput(stdout);
+			if (!out.ok && code !== 0) return resolve({ ...out, error: `${out.error} (exit ${code}) ${stderr.slice(0, 300)}` });
+			resolve(out);
+		});
+	});
+}
+
+function render(opts: RealRunnerOptions, name: string, vars: Record<string, string>): string {
+	// Read on every run so prompt edits apply without a restart.
+	let text = readFileSync(join(opts.promptsDir, `${name}.md`), "utf8");
+	for (const [k, v] of Object.entries(vars)) text = text.replaceAll(`{{${k}}}`, v);
+	return text;
+}
+
+async function run<R>(
+	opts: RealRunnerOptions,
+	inv: Invocation,
+	parse: (raw: unknown) => R,
+	fail: (error: string) => R,
+): Promise<Run<R>> {
+	const out = await spawnClaude(opts, inv);
+	return {
+		result: out.ok ? parse(out.structured) : fail(out.error),
+		costUsd: out.costUsd,
+		durationMs: out.durationMs,
+		usage: out.usage,
+	};
+}
+
+const failed = (error: string) => ({ ok: false as const, error });
+const json = (v: unknown) => JSON.stringify(v, null, 2);
+
+export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
+	return {
+		collect: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "collect", { INPUT_JSON: json(input) }),
+					model: opts.models.collect,
+					schema: COLLECT_JSON_SCHEMA,
+					allowedTools: SEARCH_TOOLS,
+					noMcp: false,
+				},
+				parseCollect,
+				failed,
+			),
+		threads: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "threads", { INPUT_JSON: json(input) }),
+					model: opts.models.collect,
+					schema: THREADS_JSON_SCHEMA,
+					allowedTools: READ_TOOLS,
+					noMcp: false,
+				},
+				parseThreads,
+				failed,
+			),
+		draft: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "draft", {
+						STYLE: readFileSync(join(opts.promptsDir, "style.md"), "utf8"),
+						INPUT_JSON: json(input),
+					}),
+					model: opts.models.draft,
+					schema: DRAFT_JSON_SCHEMA,
+					allowedTools: [],
+					noMcp: true,
+				},
+				parseDraft,
+				failed,
+			),
+		check: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "check", { INPUT_JSON: json(input) }),
+					model: opts.models.send,
+					schema: CHECK_JSON_SCHEMA,
+					allowedTools: READ_TOOLS,
+					noMcp: false,
+				},
+				parseCheck,
+				failed,
+			),
+		post: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "post", { INPUT_JSON: json(input) }),
+					model: opts.models.send,
+					schema: POST_JSON_SCHEMA,
+					allowedTools: POST_TOOLS,
+					noMcp: false,
+				},
+				parsePost,
+				failed,
+			),
+	};
+}

@@ -1,2 +1,44 @@
 # shukudai
+
 Every little thing is a task. Shukudai handles everything.
+
+宿題（shukudai）は、Slack で自分が返信していないメンションと DM を 10 分おきに集め、返信案付きのチケットにする個人用アプリです。チケットは Mac の localhost の画面に並び、返信案を直して送信できます。
+
+Slack には Claude Code の `claude -p` と claude.ai の Slack コネクターだけを使って触れます。Slack アプリや Slack のトークンは要りません。
+
+## 必要なもの
+
+- macOS
+- Node.js 26 以上
+- Claude Code（`claude`）。claude.ai にログインし、claude.ai の Slack コネクターを接続しておく
+
+`claude mcp list` で `claude.ai Slack` が `Connected` になっていれば準備できています。
+
+## 使い方
+
+1. `npm install` を実行します。
+2. `npm run sync:once` を実行し、1 回だけ同期します。初回は過去 3 日分を検索します。
+3. `npm start` を実行し、http://127.0.0.1:4870 を開きます。
+4. 常駐させるときは `scripts/install-launchd.sh` を実行します。止めるときは `scripts/uninstall-launchd.sh` を実行します。
+
+本物の Slack に触れずに画面を試すときは、`SHUKUDAI_CLAUDE=fake npm start` を実行します。テスト用の架空のチケットが表示されます。
+
+## 設定
+
+| 環境変数 | 既定値 | 内容 |
+|---|---|---|
+| `SHUKUDAI_INTERVAL_MIN` | `10` | 同期の間隔（分） |
+| `SHUKUDAI_MODEL_COLLECT` | `haiku` | Slack からデータを集める run のモデル |
+| `SHUKUDAI_MODEL` | `sonnet` | 返信案と送信の run のモデル |
+| `SHUKUDAI_PORT` | `4870` | 画面のポート |
+| `SHUKUDAI_HOME` | `~/.shukudai` | DB とログの置き場所 |
+
+返信案の文体は `prompts/style.md` で変えられます。
+
+## 安全のための決まり
+
+- サーバーは `127.0.0.1` だけで待ち受けます。
+- Slack のメッセージを読む run には、送信ツールを渡しません。送信する run には、送信ツールだけを渡します。
+- 送信するのは、画面で **送信** を押したときだけです。
+
+設計と実測した数字は [docs/design.md](docs/design.md) にあります。
