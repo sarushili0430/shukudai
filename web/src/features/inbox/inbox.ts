@@ -32,7 +32,7 @@ const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: bo
 	pending: { label: "返信案を作成中", keepEmpty: false },
 };
 
-export const kindLabel = (kind: TicketKind | null) => KIND_GROUPS[kind ?? "pending"].label;
+export const kindLabel = (kind: TicketKind) => KIND_GROUPS[kind].label;
 
 export const placeName = (t: Ticket) =>
 	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
