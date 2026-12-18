@@ -1,10 +1,10 @@
 import type { KeyboardEvent } from "react";
-import { snoozeUntil } from "../../server/features/tickets/ticket.ts";
-import type { SnoozePreset, Ticket } from "./api.ts";
-import { IconClock } from "./ui/icons.tsx";
-import { Kbd } from "./ui/Kbd.tsx";
-import { Modal } from "./ui/Modal.tsx";
-import { clock } from "./ui/time.ts";
+import { snoozeUntil } from "../../../../server/features/tickets/ticket.ts";
+import type { SnoozePreset, Ticket } from "../../api.ts";
+import { IconClock } from "../../ui/icons.tsx";
+import { Kbd } from "../../ui/Kbd.tsx";
+import { Modal } from "../../ui/Modal.tsx";
+import { clock } from "../../ui/time.ts";
 
 const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
 	{ id: "3h", label: "3時間後" },
