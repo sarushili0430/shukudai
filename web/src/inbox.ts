@@ -109,6 +109,14 @@ export function nextWake(tickets: readonly Ticket[]): { count: number; at: numbe
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
 }
 
+// What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
+export type InboxZero = "unsynced" | "failing" | "clear";
+
+export function inboxZero(status: Status | null): InboxZero {
+	if (status && status.consecutiveFailures > 0) return "failing";
+	return status?.lastSuccessAt ? "clear" : "unsynced";
+}
+
 export type SaveState = "dirty" | "saving" | "error";
 
 // Text typed into a composer that the server does not hold yet. It lives here, not in the composer,

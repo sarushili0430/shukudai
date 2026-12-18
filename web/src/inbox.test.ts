@@ -16,6 +16,7 @@ import {
 	countsFor,
 	foldThread,
 	groupsFor,
+	inboxZero,
 	isTrigger,
 	nextWake,
 	reduce,
@@ -246,6 +247,22 @@ describe("nextWake", () => {
 		];
 		expect(nextWake(tickets)).toEqual({ count: 2, at: 5000 });
 		expect(nextWake([ticket()])).toBeNull();
+	});
+});
+
+describe("inboxZero", () => {
+	it("celebrates only after a sync that worked", () => {
+		expect(inboxZero({ ...status, lastSuccessAt: 5000 })).toBe("clear");
+	});
+
+	it("does not celebrate before the first sync", () => {
+		expect(inboxZero(null)).toBe("unsynced");
+		expect(inboxZero(status)).toBe("unsynced");
+	});
+
+	it("does not celebrate while syncs fail, whether or not one ever worked", () => {
+		expect(inboxZero({ ...status, lastSuccessAt: 5000, consecutiveFailures: 2 })).toBe("failing");
+		expect(inboxZero({ ...status, consecutiveFailures: 1 })).toBe("failing");
 	});
 });
 

@@ -122,10 +122,15 @@ kbd {
 	overflow-wrap: anywhere;
 }
 
-.loading {
+.loading,
+.list-empty {
 	margin: 0;
-	padding: 16px 12px;
+	padding: 16px 10px;
 	color: var(--ink-3);
+}
+
+.list-empty {
+	font-size: 13px;
 }
 
 /* ---- frame: a slim list, and the rest of the window for reading */
@@ -979,6 +984,7 @@ textarea:disabled {
 .reader.empty p {
 	max-width: 30em;
 	margin: 0;
+	word-break: auto-phrase;
 }
 
 .empty-title {

@@ -8,6 +8,7 @@ import {
 	TABS,
 	countsFor,
 	groupsFor,
+	inboxZero,
 	isBusy,
 	nextWake,
 	reduce,
@@ -21,6 +22,7 @@ import {
 	type Group,
 	type Inbox,
 	type InboxEvent,
+	type InboxZero,
 	type Selection,
 	type Tab,
 } from "./inbox.ts";
@@ -593,6 +595,9 @@ function TicketList(props: {
 	return (
 		<section className="list" aria-label="チケット一覧" ref={props.listRef} tabIndex={-1}>
 			{props.placeholder !== null && <p className={props.failed ? "error" : "loading"}>{props.placeholder}</p>}
+			{props.placeholder === null && props.groups.every((g) => g.tickets.length === 0) && (
+				<p className="list-empty">{EMPTY_LIST[props.tab]}</p>
+			)}
 			{props.groups
 				.filter((g) => g.tickets.length > 0)
 				.map((g) => (
@@ -639,10 +644,24 @@ function TicketList(props: {
 	);
 }
 
+// The list says the tab is empty. The reading column says what the tab is for.
+const EMPTY_LIST: Record<Tab, string> = {
+	todo: "未対応の宿題はありません",
+	snoozed: "スヌーズ中の宿題はありません",
+	not_needed: "不要に分類された宿題はありません",
+	done: "完了した宿題はまだありません",
+};
+
 const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
-	snoozed: "スヌーズ中の宿題はありません。",
-	not_needed: "不要に分類された宿題はありません。",
-	done: "完了した宿題はまだありません。",
+	snoozed: "スヌーズした宿題は、戻る時間までここで待ちます。",
+	not_needed: "AIが返信は要らないと判断したメッセージは、ここに分けて置きます。",
+	done: "送信した返信と、対応不要・完了にした宿題がここに並びます。",
+};
+
+// An empty 未対応 that cannot be trusted yet, and what to say about it instead of the 花丸.
+const UNSURE: Record<Exclude<InboxZero, "clear">, { title: string; body: string }> = {
+	unsynced: { title: "まだ同期していません", body: "Slackで返信を待っているメンションとDMを集めて、ここに並べます。" },
+	failing: { title: "同期できていません", body: "未対応は0件ですが、新しいメンションやDMを取り込めていないかもしれません。" },
 };
 
 function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void }) {
@@ -654,12 +673,13 @@ function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void 
 			</section>
 		);
 	}
-	if (!inbox.status?.lastSuccessAt) {
+	const zero = inboxZero(inbox.status);
+	if (zero !== "clear") {
 		const running = inbox.status?.running === true;
 		return (
 			<section className="reader empty">
-				<p className="empty-title">まだ同期していません</p>
-				<p>Slackで返信を待っているメンションとDMを集めて、ここに並べます。</p>
+				<p className="empty-title">{UNSURE[zero].title}</p>
+				<p>{UNSURE[zero].body}</p>
 				<button className="primary" onClick={props.onSync} aria-busy={running || undefined}>
 					{running ? "同期中…" : "今すぐ同期"}
 				</button>
