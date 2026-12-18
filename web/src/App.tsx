@@ -321,8 +321,9 @@ export function App() {
 		[dispatch, save],
 	);
 
-	const run = async (t: Ticket, a: Action, via: Via) => {
-		if (acting.current.has(t.id)) return;
+	// act, one action per ticket at a time. Answers null when the ticket already has one in flight.
+	const actOnce = async (t: Ticket, a: Action): Promise<Ticket | string | null> => {
+		if (acting.current.has(t.id)) return null;
 		const flight = (type: Action["type"] | null) => {
 			const next = new Map(acting.current);
 			if (type) next.set(t.id, type);
@@ -334,6 +335,12 @@ export function App() {
 		setFailure(null);
 		const result = await act(t, a);
 		flight(null);
+		return result;
+	};
+
+	const run = async (t: Ticket, a: Action, via: Via) => {
+		const result = await actOnce(t, a);
+		if (result === null) return;
 		if (typeof result === "string") {
 			setFailure({ id: t.id, message: result });
 			return;
@@ -351,9 +358,10 @@ export function App() {
 
 	const undo = async () => {
 		const target = toast?.undo?.ticket;
-		if (!target || acting.current.has(target.id)) return;
+		if (!target) return;
 		setToast(null);
-		const result = await act(target, { type: "reopen" });
+		const result = await actOnce(target, { type: "reopen" });
+		if (result === null) return;
 		if (typeof result === "string") {
 			showToast({ text: result, tone: "error", undo: null, hint: null });
 			return;
