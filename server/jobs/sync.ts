@@ -8,11 +8,10 @@ import {
 	recordDraft,
 	startSyncRun,
 	ticketsWithStatus,
-	tx,
 	type Db,
 } from "../db.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "../domain/window.ts";
-import { applyCollect, runCollect } from "./collect.ts";
+import { collect } from "./collect.ts";
 import { draftPending } from "./draft.ts";
 
 export type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number };
@@ -42,27 +41,22 @@ export async function runSync({ db, runner, now }: SyncDeps): Promise<SyncOutcom
 }
 
 async function collectAndDraft({ db, runner, now }: SyncDeps, runId: number, window: SearchWindow): Promise<SyncOutcome> {
-	const collect = await runCollect(db, runner, window);
-	const result = collect.result;
-	if (!result.ok) {
-		recordCollectFailure(db, runId, now(), result.error, collect.costUsd, collect.durationMs);
-		return { runId, ok: false, error: result.error };
+	const collected = await collect(db, runner, window, now);
+	if (!collected.ok) {
+		recordCollectFailure(db, runId, now(), collected.error, collected.cost, collected.ms);
+		return { runId, ok: false, error: collected.error };
 	}
-
-	tx(db, () => {
-		const applied = applyCollect(db, result, now());
-		recordCollectSuccess(db, runId, {
-			myUserId: result.myUserId,
-			searchedUntil: clampSearchedUntil(result.searchedUntil, window),
-			itemsFound: result.items.length,
-			ticketsCreated: applied.ticketsCreated,
-			autoDone: applied.autoDone,
-			cost: collect.costUsd,
-			ms: collect.durationMs,
-		});
+	recordCollectSuccess(db, runId, {
+		myUserId: collected.myUserId,
+		searchedUntil: clampSearchedUntil(collected.searchedUntil, window),
+		itemsFound: collected.fates.length,
+		ticketsCreated: collected.ticketsCreated,
+		autoDone: collected.autoDone,
+		cost: collected.cost,
+		ms: collected.ms,
 	});
 
-	const draft = await draftPending(db, runner, result.myUserId, now);
+	const draft = await draftPending(db, runner, collected.myUserId, now);
 	recordDraft(db, runId, now(), draft);
 	return { runId, ok: true, error: draft.error };
 }

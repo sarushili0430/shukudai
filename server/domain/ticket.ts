@@ -72,7 +72,7 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 export const DRAFT_EDITABLE: ReadonlySet<TicketStatus> = new Set(["open", "snoozed", "not_needed"]);
 
 // Statuses that sync may still change. sending belongs to the send job alone.
-export const RECHECKABLE: readonly TicketStatus[] = TRANSITIONS.replied_in_slack.from;
+export const SYNC_OWNED: readonly TicketStatus[] = TRANSITIONS.replied_in_slack.from;
 
 // Statuses that claim a conversation, so a later message there does not open a second ticket.
 export const CLAIMS_CONVERSATION: readonly TicketStatus[] = ["drafting", "open", "snoozed", "sending"];

@@ -93,11 +93,51 @@ describe("sync", () => {
 		expect(h.all()).toMatchObject([{ status: "open" }]);
 		expect(h.all()[0]!.context.map((m) => m.text)).toEqual(["<@UME> どうですか", "追加の質問です"]);
 
+		h.advance(MINUTE);
 		h.reply({ channelId: asked.channelId, threadTs: null });
 		h.advance(10 * MINUTE);
 		await runSync(h.deps);
 		expect(h.all()).toMatchObject([{ status: "auto_done" }]);
 		expect(recentRuns(h.db)[0]!.autoDone).toBe(1);
+	});
+
+	it("opens a new ticket for a question asked after my reply closed the old one", async () => {
+		const h = harness();
+		const asked = h.say({ text: "どうですか", minutesAgo: 5, channelId: DM_ALICE });
+		await runSync(h.deps);
+		h.reply({ channelId: asked.channelId, threadTs: null });
+		h.advance(MINUTE);
+		h.say({ text: "もう一つ質問です", minutesAgo: 0, channelId: DM_ALICE });
+		h.advance(MINUTE);
+		await runSync(h.deps);
+		expect(h.all().map((t) => [t.context.at(-1)?.text, t.status])).toEqual([
+			["どうですか", "auto_done"],
+			["もう一つ質問です", "open"],
+		]);
+	});
+
+	it("reads only the conversations of new candidates, never those of live tickets", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 一つ目", minutesAgo: 5 });
+		await runSync(h.deps);
+		expect(h.runner.calls.threads).toBe(1);
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.runner.calls).toMatchObject({ collect: 2, threads: 1 });
+		expect(h.all()).toMatchObject([{ status: "open" }]);
+	});
+
+	it("on a failed threads run records a failed run, creates nothing, and retries the window", async () => {
+		const h = harness({ failThreads: true });
+		h.say({ text: "<@UME> 確認ください", minutesAgo: 5 });
+		const out = await runSync(h.deps);
+		expect(out.ok).toBe(false);
+		expect(h.all()).toEqual([]);
+
+		h.runner.controls.failThreads = false;
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open" }]);
 	});
 
 	it("reopens a snoozed ticket once its time passes, even when collect fails", async () => {

@@ -58,11 +58,31 @@ export type CollectedItem = {
 	context: SlackMessage[];
 };
 
-export type Recheck = { ticketId: TicketId; messagesAfterTrigger: SlackMessage[] };
+// One search result: a message that mentions me, or any message in one of my DMs or group DMs.
+export type SearchHit = {
+	channelId: ChannelId;
+	channelName: string;
+	channelKind: ChannelKind;
+	ts: SlackTs;
+	threadTs: SlackTs | null;
+	permalink: string;
+	userId: UserId;
+	userName: string;
+	text: string;
+	isBot: boolean;
+};
+
+// One of my own messages, from the from:<@me> search. Enough to tell which conversations I answered.
+export type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
 
 export type CollectResult =
-	| { ok: true; myUserId: UserId; searchedUntil: number; items: CollectedItem[]; rechecks: Recheck[] }
+	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
 	| { ok: false; error: string };
+
+// A conversation to read: a thread when threadTs is set, else a DM or group DM from `oldest` on.
+export type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
+export type ConversationRead = { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] };
+export type ThreadsResult = { ok: true; conversations: ConversationRead[] } | { ok: false; error: string };
 
 export const TICKET_KINDS = ["reply", "action", "none"] as const;
 export type TicketKind = (typeof TICKET_KINDS)[number];

@@ -7,10 +7,12 @@ import type {
 	ChannelKind,
 	CheckResult,
 	CollectResult,
+	ConversationRequest,
 	DraftResult,
 	PostResult,
 	SlackMessage,
 	SlackTs,
+	ThreadsResult,
 	TicketId,
 	UserId,
 } from "../domain/types.ts";
@@ -20,20 +22,16 @@ import {
 	COLLECT_JSON_SCHEMA,
 	DRAFT_JSON_SCHEMA,
 	POST_JSON_SCHEMA,
+	THREADS_JSON_SCHEMA,
 	parseCheck,
 	parseCollect,
 	parseDraft,
 	parsePost,
+	parseThreads,
 } from "./schemas.ts";
 
-export type RecheckRequest = {
-	ticketId: TicketId;
-	channelId: ChannelId;
-	channelKind: ChannelKind;
-	threadTs: SlackTs | null;
-	triggerTs: SlackTs;
-};
-export type CollectInput = { afterSec: number; beforeSec: number; rechecks: RecheckRequest[] };
+export type CollectInput = { afterSec: number; beforeSec: number };
+export type ThreadsInput = { conversations: ConversationRequest[] };
 
 export type DraftTicket = {
 	ticketId: TicketId;
@@ -50,7 +48,10 @@ export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: Sla
 export type Run<R> = { result: R; costUsd: number; durationMs: number };
 
 export interface ClaudeRunner {
+	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
 	collect(input: CollectInput): Promise<Run<CollectResult>>;
+	// Reads the conversations of new candidates only.
+	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
 	// Reads the reply conversation. Has no tool that writes.
 	check(input: CheckInput): Promise<Run<CheckResult>>;
@@ -59,8 +60,8 @@ export interface ClaudeRunner {
 }
 
 const SLACK = "mcp__claude_ai_Slack__";
-const READ_TOOLS = [`${SLACK}slack_search_public_and_private`, `${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
-const CHECK_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
+const SEARCH_TOOLS = [`${SLACK}slack_search_public_and_private`];
+const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
 
 export type ClaudeOutput =
@@ -91,7 +92,7 @@ export type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;
-	// send covers both the check and the post run.
+	// collect covers the search and threads runs, send the check and post runs.
 	models: { collect: string; draft: string; send: string };
 	timeoutMs: number;
 };
@@ -173,10 +174,23 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					prompt: render(opts, "collect", { INPUT_JSON: json(input) }),
 					model: opts.models.collect,
 					schema: COLLECT_JSON_SCHEMA,
-					allowedTools: READ_TOOLS,
+					allowedTools: SEARCH_TOOLS,
 					noMcp: false,
 				},
 				parseCollect,
+				failed,
+			),
+		threads: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "threads", { INPUT_JSON: json(input) }),
+					model: opts.models.collect,
+					schema: THREADS_JSON_SCHEMA,
+					allowedTools: READ_TOOLS,
+					noMcp: false,
+				},
+				parseThreads,
 				failed,
 			),
 		draft: (input) =>
@@ -202,7 +216,7 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					prompt: render(opts, "check", { INPUT_JSON: json(input) }),
 					model: opts.models.send,
 					schema: CHECK_JSON_SCHEMA,
-					allowedTools: CHECK_TOOLS,
+					allowedTools: READ_TOOLS,
 					noMcp: false,
 				},
 				parseCheck,

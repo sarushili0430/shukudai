@@ -1,12 +1,10 @@
 // In-memory Slack standing in for claude -p when SHUKUDAI_CLAUDE=fake, and in tests.
 // Nothing here reaches the network.
-import { replyTarget } from "../domain/ticket.ts";
 import {
 	compareTs,
 	parseSlackTs,
 	type ChannelId,
 	type ChannelKind,
-	type CollectedItem,
 	type DraftOutput,
 	type SlackMessage,
 	type SlackTs,
@@ -30,6 +28,7 @@ export type FakeControls = {
 	failCollect: boolean;
 	// Collect succeeds this many times, then fails. null means never.
 	failCollectAfter: number | null;
+	failThreads: boolean;
 	failCheck: boolean;
 	// "before" fails without posting. "after" posts, then reports failure, like a timeout after Slack accepted it.
 	failPost: "before" | "after" | null;
@@ -43,7 +42,7 @@ export type FakeControls = {
 export type FakeRunner = ClaudeRunner & {
 	slack: FakeSlack;
 	controls: FakeControls;
-	calls: { collect: number; draft: number; check: number; post: number };
+	calls: { collect: number; threads: number; draft: number; check: number; post: number };
 	// Puts a message into the fake Slack, as if someone wrote it now.
 	append(message: Omit<FakeMessage, "ts">): FakeMessage;
 };
@@ -56,6 +55,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 	const ctl: FakeControls = {
 		failCollect: false,
 		failCollectAfter: null,
+		failThreads: false,
 		failCheck: false,
 		failPost: null,
 		sendDelayMs: 0,
@@ -63,7 +63,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		misroutePost: null,
 		...controls,
 	};
-	const calls = { collect: 0, draft: 0, check: 0, post: 0 };
+	const calls = { collect: 0, threads: 0, draft: 0, check: 0, post: 0 };
 	let seq = 0;
 
 	const channel = (id: ChannelId) => {
@@ -77,9 +77,6 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		slack.messages
 			.filter((m) => m.channelId === channelId && (root === null ? m.threadTs === null : m.ts === root || m.threadTs === root))
 			.sort((a, b) => compareTs(a.ts, b.ts));
-
-	const rootOf = (m: FakeMessage) =>
-		replyTarget({ channelId: m.channelId, channelKind: channel(m.channelId).kind, threadTs: m.threadTs, triggerTs: m.ts }).threadTs;
 
 	const append: FakeRunner["append"] = (message) => {
 		const ts = parseSlackTs(`${Math.floor(now() / 1000)}.${String(++seq).padStart(6, "0")}`);
@@ -98,32 +95,45 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 			calls.collect++;
 			const exhausted = ctl.failCollectAfter !== null && calls.collect > ctl.failCollectAfter;
 			if (ctl.failCollect || exhausted) return ran({ ok: false, error: "Slack connector unreachable (fake)" });
-			const items: CollectedItem[] = slack.messages
-				.filter((m) => {
-					const sec = Number(m.ts.split(".")[0]);
-					const addressed = channel(m.channelId).kind !== "channel" || m.mentionsMe === true;
-					return sec >= input.afterSec && sec <= input.beforeSec && m.userId !== slack.me && addressed;
-				})
+			const inWindow = slack.messages.filter((m) => {
+				const sec = Number(m.ts.split(".")[0]);
+				return sec >= input.afterSec && sec <= input.beforeSec;
+			});
+			// Like the real searches: mentions of me anywhere, plus every message in my DMs and group DMs.
+			const hits = inWindow
+				.filter((m) => channel(m.channelId).kind !== "channel" || m.mentionsMe === true)
 				.map((m) => {
 					const ch = channel(m.channelId);
 					return {
 						channelId: m.channelId,
 						channelName: ch.name,
 						channelKind: ch.kind,
-						triggerTs: m.ts,
+						ts: m.ts,
 						threadTs: m.threadTs,
 						permalink: `https://fake.slack.com/archives/${m.channelId}/p${m.ts.replace(".", "")}`,
-						authorName: m.userName,
-						context: conversation(m.channelId, rootOf(m)).map(strip),
+						userId: m.userId,
+						userName: m.userName,
+						text: m.text,
+						isBot: m.isBot,
 					};
 				});
-			const rechecks = input.rechecks.map((r) => ({
-				ticketId: r.ticketId,
-				messagesAfterTrigger: conversation(r.channelId, replyTarget(r).threadTs)
-					.filter((m) => compareTs(m.ts, r.triggerTs) > 0)
+			const myMessages = inWindow
+				.filter((m) => m.userId === slack.me)
+				.map(({ channelId, ts, threadTs }) => ({ channelId, ts, threadTs }));
+			return ran({ ok: true, myUserId: slack.me, searchedUntil: input.beforeSec, hits, myMessages });
+		},
+
+		async threads(input) {
+			calls.threads++;
+			if (ctl.failThreads) return ran({ ok: false, error: "Slack read failed (fake)" });
+			const conversations = input.conversations.map((c) => ({
+				channelId: c.channelId,
+				threadTs: c.threadTs,
+				messages: conversation(c.channelId, c.threadTs)
+					.filter((m) => c.threadTs !== null || compareTs(m.ts, c.oldest) > 0)
 					.map(strip),
 			}));
-			return ran({ ok: true, myUserId: slack.me, searchedUntil: input.beforeSec, items, rechecks });
+			return ran({ ok: true, conversations });
 		},
 
 		async draft(input) {

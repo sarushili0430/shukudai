@@ -15,6 +15,7 @@ import {
 	type DraftResult,
 	type PostResult,
 	type SlackMessage,
+	type ThreadsResult,
 } from "../domain/types.ts";
 
 const slackTs = z.string().regex(new RegExp(SLACK_TS_PATTERN)).describe("Slack message ts, e.g. 1734480000.123456");
@@ -29,27 +30,42 @@ const message = z.object({
 	isBot: z.boolean(),
 });
 
+const threadTsFromPermalink = slackTs.nullable().describe("the thread_ts query parameter of the permalink, else null");
+
 const collectWire = z.object({
 	ok: z.boolean().describe("false if any Slack call failed; never report a failure as zero results"),
 	error: z.string().nullable().describe("why the run failed, when ok is false"),
 	myUserId: slackId.nullable().describe("the user's own Slack user id, from the search tool description"),
 	searchedUntil: z.number().int().nullable().describe("unix seconds up to which every message was collected"),
-	items: z.array(
+	hits: z
+		.array(
+			z.object({
+				channelId: slackId,
+				channelName: z.string().describe("channel name without #, or the other participants' display names for a DM"),
+				channelKind: z.enum(CHANNEL_KINDS),
+				ts: slackTs.describe("Message_ts of the result"),
+				threadTs: threadTsFromPermalink,
+				permalink: z.string(),
+				userId: slackId.describe("Slack user id of the author"),
+				userName: z.string().describe("display name of the author"),
+				text: z.string().describe("full message text, verbatim"),
+				isBot: z.boolean().describe("true when the author line says [BOT]"),
+			}),
+		)
+		.describe("every result of the mention search and the DM search, unfiltered"),
+	myMessages: z
+		.array(z.object({ channelId: slackId, ts: slackTs, threadTs: threadTsFromPermalink }))
+		.describe("every result of the from:<@me> search"),
+});
+
+const threadsWire = z.object({
+	ok: z.boolean().describe("false if any Slack call failed"),
+	error: z.string().nullable(),
+	conversations: z.array(
 		z.object({
-			channelId: slackId,
-			channelName: z.string().describe("channel name, or the other person's display name for a DM"),
-			channelKind: z.enum(CHANNEL_KINDS),
-			triggerTs: slackTs.describe("ts of the message that mentions the user or was sent to the user"),
-			threadTs: slackTs.nullable().describe("ts of the thread parent when the trigger is in a thread, else null"),
-			permalink: z.string(),
-			authorName: z.string(),
-			context: z.array(message).describe("the thread (or DM conversation); must include the trigger and every later message"),
-		}),
-	),
-	rechecks: z.array(
-		z.object({
-			ticketId,
-			messagesAfterTrigger: z.array(message),
+			channelId: slackId.describe("copied verbatim from the input"),
+			threadTs: slackTs.nullable().describe("copied verbatim from the input"),
+			messages: z.array(message).describe("every message read, oldest first"),
 		}),
 	),
 });
@@ -88,6 +104,7 @@ const jsonSchema = (schema: z.ZodType) => {
 };
 
 export const COLLECT_JSON_SCHEMA = jsonSchema(collectWire);
+export const THREADS_JSON_SCHEMA = jsonSchema(threadsWire);
 export const DRAFT_JSON_SCHEMA = jsonSchema(draftWire);
 export const CHECK_JSON_SCHEMA = jsonSchema(checkWire);
 export const POST_JSON_SCHEMA = jsonSchema(postWire);
@@ -112,19 +129,37 @@ export function parseCollect(raw: unknown): CollectResult {
 		ok: true,
 		myUserId: parseUserId(w.myUserId),
 		searchedUntil: w.searchedUntil,
-		items: w.items.map((i) => ({
-			channelId: parseChannelId(i.channelId),
-			channelName: i.channelName,
-			channelKind: i.channelKind,
-			triggerTs: parseSlackTs(i.triggerTs),
-			threadTs: i.threadTs === null ? null : parseSlackTs(i.threadTs),
-			permalink: i.permalink,
-			authorName: i.authorName,
-			context: i.context.map(toMessage),
+		hits: w.hits.map((h) => ({
+			channelId: parseChannelId(h.channelId),
+			channelName: h.channelName,
+			channelKind: h.channelKind,
+			ts: parseSlackTs(h.ts),
+			threadTs: h.threadTs === null ? null : parseSlackTs(h.threadTs),
+			permalink: h.permalink,
+			userId: parseUserId(h.userId),
+			userName: h.userName,
+			text: h.text,
+			isBot: h.isBot,
 		})),
-		rechecks: w.rechecks.map((c) => ({
-			ticketId: parseTicketId(c.ticketId),
-			messagesAfterTrigger: c.messagesAfterTrigger.map(toMessage),
+		myMessages: w.myMessages.map((m) => ({
+			channelId: parseChannelId(m.channelId),
+			ts: parseSlackTs(m.ts),
+			threadTs: m.threadTs === null ? null : parseSlackTs(m.threadTs),
+		})),
+	};
+}
+
+export function parseThreads(raw: unknown): ThreadsResult {
+	const r = threadsWire.safeParse(raw);
+	if (!r.success) return invalid(r.error);
+	const w = r.data;
+	if (!w.ok) return { ok: false, error: w.error ?? "threads reported failure" };
+	return {
+		ok: true,
+		conversations: w.conversations.map((c) => ({
+			channelId: parseChannelId(c.channelId),
+			threadTs: c.threadTs === null ? null : parseSlackTs(c.threadTs),
+			messages: c.messages.map(toMessage),
 		})),
 	};
 }

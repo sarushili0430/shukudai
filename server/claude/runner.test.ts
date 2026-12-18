@@ -26,11 +26,11 @@ describe("parseClaudeOutput", () => {
 	});
 });
 
-const emptyOk = { ok: true, error: null, myUserId: "U0FAKEUSER1", searchedUntil: 1_800_000_000, items: [], rechecks: [] };
+const emptyOk = { ok: true, error: null, myUserId: "U0FAKEUSER1", searchedUntil: 1_800_000_000, hits: [], myMessages: [] };
 
 describe("parseCollect", () => {
 	it("keeps zero results distinct from a failed run", () => {
-		expect(parseCollect(emptyOk)).toMatchObject({ ok: true, items: [] });
+		expect(parseCollect(emptyOk)).toMatchObject({ ok: true, hits: [] });
 		expect(parseCollect({ ...emptyOk, ok: false, error: "Slack unreachable" })).toEqual({
 			ok: false,
 			error: "Slack unreachable",
@@ -38,17 +38,19 @@ describe("parseCollect", () => {
 	});
 	it("rejects ok without myUserId, and malformed ts", () => {
 		expect(parseCollect({ ...emptyOk, myUserId: null })).toMatchObject({ ok: false });
-		const badItem = {
+		const badHit = {
 			channelId: "C1",
 			channelName: "dev",
 			channelKind: "channel",
-			triggerTs: "yesterday",
+			ts: "yesterday",
 			threadTs: null,
 			permalink: "x",
-			authorName: "a",
-			context: [],
+			userId: "U1",
+			userName: "a",
+			text: "t",
+			isBot: false,
 		};
-		expect(parseCollect({ ...emptyOk, items: [badItem] })).toMatchObject({ ok: false });
+		expect(parseCollect({ ...emptyOk, hits: [badHit] })).toMatchObject({ ok: false });
 	});
 });
 

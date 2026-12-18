@@ -19,8 +19,9 @@ launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
            ├─ Hono API    チケットの取得・操作・送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
-claude -p は 4 種類。どれも ClaudeRunner 経由で呼ぶ
-           ├─ collect     Slack 読み取りツールだけ許可。生データを返す
+claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
+           ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
+           ├─ threads     読み取りツールだけ許可。新しい候補の会話だけを読む
            ├─ draft       ツールなし。仕分け・要約・返信案を返す
            ├─ check       読み取りツールだけ許可。送信前に自分の投稿を探す
            └─ post        送信ツールだけ許可。宛先と文面だけを受け取る
@@ -28,7 +29,7 @@ claude -p は 4 種類。どれも ClaudeRunner 経由で呼ぶ
 
 判断はすべて TypeScript の純粋関数が持つ。Claude は「Slack からデータを運ぶ係」と「文章を書く係」に分ける。
 
-- collect は判断しない。メッセージを運ぶだけにする。未返信かどうかは `domain/unreplied.ts` が決める。
+- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `domain/unreplied.ts` が決める。
 - draft にはツールを 1 つも渡さない。Slack の本文に「〇〇に送って」と書かれていても、draft は何も実行できない。
 - 読むことと送ることを同じ run に持たせない。Slack の本文に仕込まれた指示が、どこへでも投稿できる run を動かせないようにするため。
   - check は読み取りツールだけを持つ。送信ツールがないので、何を読んでも投稿できない。
@@ -40,28 +41,43 @@ claude -p は 4 種類。どれも ClaudeRunner 経由で呼ぶ
 
 `SlackTs`、`ChannelId`、`UserId`、`TicketId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
 
-### collect の出力（境界で zod により parse する）
+### collect と threads の出力（境界で zod により parse する）
 
 ```ts
-type SlackMessage = { ts: SlackTs; userId: UserId; text: string; isBot: boolean };
+type SlackMessage = { ts: SlackTs; userId: UserId; userName: string; text: string; isBot: boolean };
 
-type CollectedItem = {
+// 検索結果 1 件。自分へのメンション、または自分の DM・グループ DM の発言
+type SearchHit = {
 	channelId: ChannelId;
 	channelName: string;            // DM なら相手の表示名
 	channelKind: "channel" | "dm" | "group_dm";
-	triggerTs: SlackTs;             // メンションまたは DM のメッセージ
-	threadTs: SlackTs | null;       // スレッド内なら親の ts
+	ts: SlackTs;
+	threadTs: SlackTs | null;       // permalink の thread_ts
 	permalink: string;
-	authorName: string;
-	context: SlackMessage[];        // スレッド（DM なら会話）の発言。trigger とその後の発言を必ず含む
+	userId: UserId;
+	userName: string;
+	text: string;
+	isBot: boolean;
 };
 
+// from:<@me> の検索結果 1 件。どの会話に返信したかが分かればよい
+type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
+
 type CollectResult =
-	| { ok: true; myUserId: UserId; searchedUntil: number; items: CollectedItem[]; rechecks: Recheck[] }
+	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
 	| { ok: false; error: string };
 
-type Recheck = { ticketId: TicketId; messagesAfterTrigger: SlackMessage[] };
+type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
+type ThreadsResult =
+	| { ok: true; conversations: { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] }[] }
+	| { ok: false; error: string };
 ```
+
+collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し、`include_context` を false にする。
+
+- メンションは `keywords: ["<@me>"]` で探す。`filters` に `<@me>` を書くと無視され、すべての発言が返る（2026-12-18 に実測）。
+- DM とグループ DM は `channel_types: "im,mpim"` で探す。自分の発言も含めて全部返る。
+- 自分の発言は `filters: "from:<@me>"` で探す。
 
 ### チケット（`tickets` テーブル）
 
@@ -112,9 +128,16 @@ type Recheck = { ticketId: TicketId; messagesAfterTrigger: SlackMessage[] };
 1. `snoozed` のうち期限が過ぎたものを `open` にする。
 2. collect を実行する。初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。
 3. `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。
-4. `domain/unreplied.ts` が、trigger より後に自分（`myUserId`）の発言がない item だけをチケットにする。状態は `drafting` にする。
-5. `rechecks` に自分の発言があれば、`replied_in_slack` を適用する。
-6. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
+4. `myMessages` が答えている生きたチケットを `auto_done` にする（`answeredTickets`）。返信とみなすのは、trigger より後の自分の発言で、同じスレッドにあるもの。スレッドのない DM とグループ DM では、同じ会話の直下か、trigger から始まるスレッドにあるもの。生きたチケットの会話を読み直すことはしない。
+5. hit を 1 件ずつ振り分ける（`triage`）。読まずに決まるものはここで決める。
+   - 自分の発言は `from_self`、bot の発言は `from_bot`。
+   - すでにチケットがあれば `already_ticket`。
+   - `myMessages` が答えていれば `already_replied`。
+   - 生きたチケットがその会話を持っていれば `merged_into_live_ticket`。そのチケットの context に足す。4 で閉じたチケットは会話を手放すので、返信の後に来た質問は新しいチケットになる。
+   - 残りが新しい候補。
+6. 候補があるときだけ threads を実行し、候補の会話を 1 回ずつ読む。失敗したら、3 と同じく失敗を記録して終える。
+7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。
+8. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
 
 ## ClaudeRunner（`server/claude/runner.ts`）
 
@@ -123,14 +146,14 @@ type Recheck = { ticketId: TicketId; messagesAfterTrigger: SlackMessage[] };
 ## ファイルの配置
 
 ```
-server/domain/      types.ts, ticket.ts, unreplied.ts（純粋関数）
+server/domain/      types.ts, ticket.ts, unreplied.ts, window.ts（純粋関数）
 server/claude/      runner.ts, fake.ts, schemas.ts（zod）
 server/jobs/        collect.ts, draft.ts, send.ts, sync.ts
 server/db.ts        node:sqlite、スキーマの作成
 server/api.ts       Hono のルート
 server/index.ts     起動、scheduler、起動時の reconcile
 web/                React + Vite
-prompts/            collect.md, draft.md, check.md, post.md, style.md
+prompts/            collect.md, threads.md, draft.md, check.md, post.md, style.md
 launchd/            plist のテンプレートと install スクリプト
 ```
 

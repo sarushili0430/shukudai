@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { CLAIMS_CONVERSATION, DRAFT_EDITABLE, RECHECKABLE, conversationKey, ticketKey, transition } from "./domain/ticket.ts";
+import { CLAIMS_CONVERSATION, DRAFT_EDITABLE, SYNC_OWNED, conversationKey, ticketKey, transition } from "./domain/ticket.ts";
 import type { TicketEvent, TicketPatch } from "./domain/ticket.ts";
 import {
 	CHANNEL_KINDS,
@@ -153,9 +153,9 @@ export function listTickets(db: Db, finishedLimit = 100): Ticket[] {
 }
 
 export function existingTickets(db: Db): ExistingTickets {
-	const rows = db.prepare("SELECT channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all() as Row[];
+	const rows = db.prepare("SELECT id, channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all() as Row[];
 	const keys = new Set<string>();
-	const claimedConversations = new Set<string>();
+	const claimed = new Map<string, TicketId>();
 	for (const r of rows) {
 		const located = {
 			channelId: parseChannelId(str(r.channel_id!)),
@@ -164,9 +164,11 @@ export function existingTickets(db: Db): ExistingTickets {
 			threadTs: r.thread_ts === null ? null : parseSlackTs(str(r.thread_ts!)),
 		};
 		keys.add(ticketKey(located));
-		if (CLAIMS_CONVERSATION.includes(str(r.status!) as TicketStatus)) claimedConversations.add(conversationKey(located));
+		if (CLAIMS_CONVERSATION.includes(str(r.status!) as TicketStatus)) {
+			claimed.set(conversationKey(located), parseTicketId(str(r.id!)));
+		}
 	}
-	return { keys, claimedConversations };
+	return { keys, claimed };
 }
 
 // Returns false when (channel_id, trigger_ts) already exists, so a finished ticket never comes back.
@@ -237,8 +239,8 @@ export function updateDraft(db: Db, id: TicketId, draft: string, now: number): b
 
 export function updateContext(db: Db, id: TicketId, context: SlackMessage[], now: number): void {
 	db.prepare(
-		`UPDATE tickets SET context_json = ?, updated_at = ? WHERE id = ? AND status IN (${RECHECKABLE.map(() => "?").join(",")})`,
-	).run(JSON.stringify(context), now, id, ...RECHECKABLE);
+		`UPDATE tickets SET context_json = ?, updated_at = ? WHERE id = ? AND status IN (${SYNC_OWNED.map(() => "?").join(",")})`,
+	).run(JSON.stringify(context), now, id, ...SYNC_OWNED);
 }
 
 // ---- sync_runs
