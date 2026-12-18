@@ -1,37 +1,38 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { canApply } from "../../server/domain/ticket.ts";
-import type { TicketId } from "../../server/domain/types.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canApply, type TicketId } from "../../server/features/tickets/ticket.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
-import { Hanamaru, IconAlert, IconClock, IconSync } from "./icons.tsx";
+import { Empty } from "./features/inbox/Empty.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
 	clearedToday,
 	countsFor,
 	groupsFor,
-	inboxZero,
 	isBusy,
-	nextWake,
 	reduce,
 	resolveSelection,
 	sendResult,
 	sendable,
 	shownDraft,
 	tabOf,
-	triggerText,
 	undoLabel,
-	type Group,
 	type Inbox,
 	type InboxEvent,
-	type InboxZero,
 	type Selection,
 	type Tab,
-} from "./inbox.ts";
-import { capFor, commandFor, type Command } from "./keys.ts";
-import { Kbd, KeysDialog, SnoozeDialog, Toast, type ToastState } from "./overlays.tsx";
-import { Age, Reader, placeName, type TicketCommand } from "./Reader.tsx";
-import { slackText } from "./slackText.ts";
-import { clock, elapsed } from "./time.ts";
+} from "./features/inbox/inbox.ts";
+import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
+import { TicketList } from "./features/inbox/TicketList.tsx";
+import { Reader, type TicketCommand } from "./features/reader/Reader.tsx";
+import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
+import { capFor, commandFor, type Command } from "./features/shortcuts/keys.ts";
+import { KeysDialog } from "./features/shortcuts/KeysDialog.tsx";
+import { poll, type Poller } from "./poll.ts";
+import { IconAlert } from "./ui/icons.tsx";
+import { Kbd } from "./ui/Kbd.tsx";
+import { clock } from "./ui/time.ts";
+import { Toast, useToast } from "./ui/Toast.tsx";
+import { useNow } from "./ui/useNow.ts";
 
 type Action =
 	| { type: "send"; text: string }
@@ -71,64 +72,12 @@ function doneMessage(t: Ticket, a: Action, now: number): string {
 }
 
 const SAVE_DELAY_MS = 800;
-const TOAST_MS = 7000;
-
-function doneLabel(t: Ticket): string {
-	if (t.status === "dismissed") return t.kind === "action" ? "完了にした" : "対応不要にした";
-	return t.status === "sent" ? "送信済み" : "Slackで返信済み";
-}
 
 function syncFailure(status: Status | null): string | null {
 	if (!status || status.consecutiveFailures === 0) return null;
 	const what =
 		status.consecutiveFailures === 1 ? "直近の同期に失敗しました" : `同期に${status.consecutiveFailures}回続けて失敗しています`;
 	return `${what}。エラー: ${status.lastRun?.error ?? "不明"}`;
-}
-
-function useNow(ms: number) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const id = setInterval(() => setNow(Date.now()), ms);
-		return () => clearInterval(id);
-	}, [ms]);
-	return now;
-}
-
-type Poller = { now: () => void; stop: () => void };
-
-// Runs fn, then again delay() after each run ends, so two requests never overlap. now() runs it at once,
-// or right after the run in flight, whose answer may predate whatever asked for a fresh one.
-function poll(fn: () => Promise<void>, delay: () => number): Poller {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let running = false;
-	let again = false;
-	let stopped = false;
-	const tick = () => {
-		clearTimeout(timer);
-		if (running) {
-			again = true;
-			return;
-		}
-		running = true;
-		void fn().finally(() => {
-			running = false;
-			if (stopped) return;
-			if (again) {
-				again = false;
-				tick();
-			} else {
-				timer = setTimeout(tick, delay());
-			}
-		});
-	};
-	tick();
-	return {
-		now: tick,
-		stop: () => {
-			stopped = true;
-			clearTimeout(timer);
-		},
-	};
 }
 
 export function App() {
@@ -147,22 +96,13 @@ export function App() {
 	const [tab, setTab] = useState<Tab>("todo");
 	const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
 	const [overlay, setOverlay] = useState<Overlay>(null);
-	const [toast, setToast] = useState<ToastState | null>(null);
 	const listRef = useRef<HTMLElement>(null);
 	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
+	const { toast, show: showToast, close: closeToast } = useToast<{ ticket: Ticket; label: string }>();
 
-	const toastKey = useRef(0);
-	const showToast = useCallback((t: Omit<ToastState, "key">) => setToast({ ...t, key: ++toastKey.current }), []);
-	useEffect(() => {
-		if (!toast) return;
-		const id = setTimeout(() => setToast((t) => (t?.key === toast.key ? null : t)), TOAST_MS);
-		return () => clearTimeout(id);
-	}, [toast]);
-
-	// ---- drafts: debounced per ticket, one save in flight per ticket, retried after the next good refresh
-
+	// Drafts save debounced, one save in flight per ticket. A failed save retries after the next good refresh.
 	const timers = useRef(new Map<TicketId, ReturnType<typeof setTimeout>>());
 	const saving = useRef(new Map<TicketId, Promise<void>>());
 
@@ -213,8 +153,6 @@ export function App() {
 		window.addEventListener("beforeunload", warn);
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [unsaved]);
-
-	// ---- the ticket list
 
 	const refresh = useCallback(async () => {
 		const issued = ++seq.current;
@@ -282,8 +220,6 @@ export function App() {
 		setTab(next);
 		setSelection({ id: null, index: 0 });
 	};
-
-	// ---- actions
 
 	// The action in flight per ticket. The ref answers a second key press before the state has rendered.
 	const acting = useRef(new Map<TicketId, Action["type"]>());
@@ -362,7 +298,7 @@ export function App() {
 	const undo = async () => {
 		const target = toast?.undo?.ticket;
 		if (!target) return;
-		setToast(null);
+		closeToast();
 		const result = await actOnce(target, { type: "reopen" });
 		if (result === null) return;
 		if (typeof result === "string") {
@@ -556,7 +492,7 @@ export function App() {
 				) : (
 					<Empty tab={tab} inbox={inbox} now={now} onSync={() => void sync()} />
 				)}
-				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={() => setToast(null)} />}
+				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			</main>
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
 			{overlay?.type === "snooze" && (
@@ -570,156 +506,5 @@ export function App() {
 				/>
 			)}
 		</div>
-	);
-}
-
-function SyncFoot(props: { status: Status | null; now: number; cleared: number; failing: boolean; onSync: () => void }) {
-	const { status, now } = props;
-	const running = status?.running === true;
-	return (
-		<footer className={props.failing ? "side-foot failing" : "side-foot"}>
-			<p className="foot-lines">
-				{props.cleared > 0 && (
-					<span className="cleared">
-						今日 <strong>{props.cleared}</strong>件 片付けました
-					</span>
-				)}
-				<span className="last-sync">
-					{running
-						? "同期中…"
-						: status?.lastSuccessAt
-							? `最終同期 ${clock(status.lastSuccessAt, now)}（${elapsed(status.lastSuccessAt, now)}前）`
-							: "まだ同期していません"}
-				</span>
-			</p>
-			<button
-				className="icon-button sync"
-				aria-label="今すぐ同期"
-				title="今すぐ同期"
-				onClick={props.onSync}
-				aria-busy={running || undefined}
-			>
-				<IconSync />
-			</button>
-		</footer>
-	);
-}
-
-function TicketList(props: {
-	listRef: RefObject<HTMLElement | null>;
-	groups: Group[];
-	placeholder: string | null;
-	failed: boolean;
-	selectedId: TicketId | null;
-	now: number;
-	tab: Tab;
-	me: string | null;
-	onSelect: (t: Ticket) => void;
-}) {
-	return (
-		<section className="list" aria-label="チケット一覧" ref={props.listRef} tabIndex={-1}>
-			{props.placeholder !== null && <p className={props.failed ? "error" : "loading"}>{props.placeholder}</p>}
-			{props.placeholder === null && props.groups.every((g) => g.tickets.length === 0) && (
-				<p className="list-empty">{EMPTY_LIST[props.tab]}</p>
-			)}
-			{props.groups
-				.filter((g) => g.tickets.length > 0)
-				.map((g) => (
-					<div key={g.label || "all"} className="group">
-						{g.label && (
-							<h2 className="group-label">
-								{g.label}
-								<span className="count">{g.tickets.length}</span>
-							</h2>
-						)}
-						<ul>
-							{g.tickets.map((t) => (
-								<li key={t.id}>
-									<button
-										className="row"
-										aria-current={props.selectedId === t.id ? "true" : undefined}
-										onClick={() => props.onSelect(t)}
-									>
-										<span className="row-head">
-											<span className="author">{t.authorName}</span>
-											<span className="place">{placeName(t)}</span>
-											{props.tab === "done" ? (
-												<span className="done-label">{doneLabel(t)}</span>
-											) : (
-												<Age ticket={t} now={props.now} />
-											)}
-										</span>
-										<span className="row-summary">{t.summary ?? slackText(triggerText(t), props.me)}</span>
-										{t.status === "sending" && <span className="row-note">送信中…</span>}
-										{t.status === "open" && t.lastError && <span className="row-note failed">送信できませんでした</span>}
-										{t.status === "snoozed" && t.snoozeUntil && (
-											<span className="row-note">
-												<IconClock />
-												{clock(t.snoozeUntil, props.now)}に戻ります
-											</span>
-										)}
-									</button>
-								</li>
-							))}
-						</ul>
-					</div>
-				))}
-		</section>
-	);
-}
-
-// The list says the tab is empty. The reading column says what the tab is for.
-const EMPTY_LIST: Record<Tab, string> = {
-	todo: "未対応の宿題はありません",
-	snoozed: "スヌーズ中の宿題はありません",
-	not_needed: "不要に分類された宿題はありません",
-	done: "完了した宿題はまだありません",
-};
-
-const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
-	snoozed: "スヌーズした宿題は、戻る時間までここで待ちます。",
-	not_needed: "AIが返信は要らないと判断したメッセージは、ここに分けて置きます。",
-	done: "送信した返信と、対応不要・完了にした宿題がここに並びます。",
-};
-
-// An empty 未対応 that cannot be trusted yet, and what to say about it instead of the 花丸.
-const UNSURE: Record<Exclude<InboxZero, "clear">, { title: string; body: string }> = {
-	unsynced: { title: "まだ同期していません", body: "Slackで返信を待っているメンションとDMを集めて、ここに並べます。" },
-	failing: { title: "同期できていません", body: "未対応は0件ですが、新しいメンションやDMを取り込めていないかもしれません。" },
-};
-
-function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void }) {
-	const { tab, inbox, now } = props;
-	if (tab !== "todo") {
-		return (
-			<section className="reader empty">
-				<p>{EMPTY_TAB[tab]}</p>
-			</section>
-		);
-	}
-	const zero = inboxZero(inbox.status);
-	if (zero !== "clear") {
-		const running = inbox.status?.running === true;
-		return (
-			<section className="reader empty">
-				<p className="empty-title">{UNSURE[zero].title}</p>
-				<p>{UNSURE[zero].body}</p>
-				<button className="primary" onClick={props.onSync} aria-busy={running || undefined}>
-					{running ? "同期中…" : "今すぐ同期"}
-				</button>
-			</section>
-		);
-	}
-	const wake = nextWake(inbox.tickets ?? []);
-	return (
-		<section className="reader empty zero">
-			<Hanamaru />
-			<p className="empty-title">宿題、ぜんぶ終わり。</p>
-			<p>
-				{wake
-					? `スヌーズ中の${wake.count}件は、${clock(wake.at, now)}から戻ってきます。`
-					: "返信を待っているメンションとDMはありません。"}
-			</p>
-		</section>
 	);
 }

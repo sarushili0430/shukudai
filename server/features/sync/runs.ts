@@ -1,0 +1,176 @@
+import { numOrNull, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
+import type { UserId } from "../../slack.ts";
+import type { Breakdown } from "./unreplied.ts";
+import type { SearchWindow } from "./window.ts";
+
+export const RAW_RUNS_KEPT = 20;
+
+export type SyncRun = {
+	id: number;
+	startedAt: number;
+	finishedAt: number | null;
+	status: "running" | "ok" | "failed";
+	error: string | null;
+	searchedAfter: number;
+	searchedUntil: number | null;
+	itemsFound: number | null;
+	ticketsCreated: number | null;
+	autoDone: number | null;
+	snoozesExpired: number | null;
+	drafted: number | null;
+	collectCostUsd: number | null;
+	collectDurationMs: number | null;
+	draftCostUsd: number | null;
+	draftDurationMs: number | null;
+	breakdown: Breakdown | null;
+	pid: number | null;
+};
+
+function rowToRun(r: Row): SyncRun {
+	return {
+		id: Number(r.id),
+		startedAt: Number(r.started_at),
+		finishedAt: numOrNull(r.finished_at!),
+		status: str(r.status!) as SyncRun["status"],
+		error: strOrNull(r.error!),
+		searchedAfter: Number(r.searched_after),
+		searchedUntil: numOrNull(r.searched_until!),
+		itemsFound: numOrNull(r.items_found!),
+		ticketsCreated: numOrNull(r.tickets_created!),
+		autoDone: numOrNull(r.auto_done!),
+		snoozesExpired: numOrNull(r.snoozes_expired!),
+		drafted: numOrNull(r.drafted!),
+		collectCostUsd: numOrNull(r.collect_cost_usd!),
+		collectDurationMs: numOrNull(r.collect_duration_ms!),
+		draftCostUsd: numOrNull(r.draft_cost_usd!),
+		draftDurationMs: numOrNull(r.draft_duration_ms!),
+		breakdown: r.breakdown_json === null ? null : (JSON.parse(str(r.breakdown_json!)) as Breakdown),
+		pid: numOrNull(r.pid!),
+	};
+}
+
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+// A sync is in progress until finished_at is set; status turns ok before the draft phase ends. An unfinished
+// run holds the lock while its process lives and it is younger than staleMs. A crash leaves a row that fails
+// either test, so the next sync takes over at once.
+const holdsLock = (r: SyncRun, now: number, staleMs: number) =>
+	r.finishedAt === null && r.pid !== null && now - r.startedAt < staleMs && pidAlive(r.pid);
+
+const unfinishedRuns = (db: Db) =>
+	db.prepare("SELECT * FROM sync_runs WHERE finished_at IS NULL").all().map(rowToRun);
+
+export const syncLockHolder = (db: Db, now: number, staleMs: number): SyncRun | null =>
+	unfinishedRuns(db).find((r) => holdsLock(r, now, staleMs)) ?? null;
+
+type SyncStart = { runId: number; window: SearchWindow } | { heldBy: SyncRun };
+
+// Check and insert in one write transaction, so two processes cannot both start a run.
+export function startSyncRun(
+	db: Db,
+	now: number,
+	staleMs: number,
+	windowFrom: (lastSearchedUntil: number | null) => SearchWindow,
+): SyncStart {
+	return tx(db, () => {
+		const unfinished = unfinishedRuns(db);
+		const holder = unfinished.find((r) => holdsLock(r, now, staleMs));
+		if (holder) return { heldBy: holder };
+		for (const r of unfinished) {
+			db.prepare(
+				`UPDATE sync_runs SET finished_at = ?, status = CASE status WHEN 'running' THEN 'failed' ELSE status END,
+					error = coalesce(error, 'interrupted') WHERE id = ?`,
+			).run(now, r.id);
+		}
+		const window = windowFrom(lastSearchedUntil(db));
+		const res = db
+			.prepare("INSERT INTO sync_runs (started_at, status, searched_after, pid) VALUES (?, 'running', ?, ?)")
+			.run(now, window.afterSec, process.pid);
+		return { runId: Number(res.lastInsertRowid), window };
+	});
+}
+
+export function recordSnoozesExpired(db: Db, runId: number, n: number): void {
+	db.prepare("UPDATE sync_runs SET snoozes_expired = ? WHERE id = ?").run(n, runId);
+}
+
+export function recordCollectFailure(db: Db, runId: number, now: number, error: string, cost: number, ms: number): void {
+	db.prepare(
+		`UPDATE sync_runs SET status = 'failed', finished_at = ?, error = ?, collect_cost_usd = ?, collect_duration_ms = ?
+		WHERE id = ?`,
+	).run(now, error, cost, ms, runId);
+}
+
+export function recordCollectSuccess(
+	db: Db,
+	runId: number,
+	r: {
+		myUserId: UserId;
+		searchedUntil: number;
+		breakdown: Breakdown;
+		ticketsCreated: number;
+		autoDone: number;
+		cost: number;
+		ms: number;
+	},
+): void {
+	db.prepare(
+		`UPDATE sync_runs SET status = 'ok', my_user_id = ?, searched_until = ?, items_found = ?, breakdown_json = ?,
+			tickets_created = ?, auto_done = ?, collect_cost_usd = ?, collect_duration_ms = ? WHERE id = ?`,
+	).run(
+		r.myUserId,
+		r.searchedUntil,
+		r.breakdown.total,
+		JSON.stringify(r.breakdown),
+		r.ticketsCreated,
+		r.autoDone,
+		r.cost,
+		r.ms,
+		runId,
+	);
+}
+
+export function recordRaw(db: Db, runId: number, raw: unknown): void {
+	db.prepare("INSERT OR REPLACE INTO sync_run_raw (run_id, raw_json) VALUES (?, ?)").run(runId, JSON.stringify(raw));
+	db.prepare(
+		"DELETE FROM sync_run_raw WHERE run_id NOT IN (SELECT run_id FROM sync_run_raw ORDER BY run_id DESC LIMIT ?)",
+	).run(RAW_RUNS_KEPT);
+}
+
+export function getRaw(db: Db, runId: number): unknown {
+	const row = db.prepare("SELECT raw_json FROM sync_run_raw WHERE run_id = ?").get(runId);
+	return row ? JSON.parse(str(row.raw_json!)) : null;
+}
+
+export function recordDraft(
+	db: Db,
+	runId: number,
+	now: number,
+	r: { drafted: number; cost: number; ms: number; error: string | null },
+): void {
+	db.prepare(
+		`UPDATE sync_runs SET finished_at = ?, drafted = ?, draft_cost_usd = ?, draft_duration_ms = ?, error = ? WHERE id = ?`,
+	).run(now, r.drafted, r.cost, r.ms, r.error, runId);
+}
+
+function lastSearchedUntil(db: Db): number | null {
+	const row = db
+		.prepare("SELECT searched_until FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1")
+		.get();
+	return row ? numOrNull(row.searched_until!) : null;
+}
+
+export function recentRuns(db: Db, limit = 20): SyncRun[] {
+	return db.prepare("SELECT * FROM sync_runs ORDER BY id DESC LIMIT ?").all(limit).map(rowToRun);
+}
+
+export function failRun(db: Db, runId: number, now: number, error: string): void {
+	db.prepare("UPDATE sync_runs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?").run(now, error, runId);
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "boundaries": {
+    "zones": [
+      { "name": "tests", "patterns": ["**/*.test.ts", "server/testkit.ts"] },
+      { "name": "tickets", "patterns": ["server/features/tickets/**"] },
+      { "name": "send", "patterns": ["server/features/send/**"] },
+      { "name": "sync", "patterns": ["server/features/sync/**"] },
+      { "name": "server", "patterns": ["server/**"] },
+      { "name": "ui", "patterns": ["web/src/ui/**"] },
+      { "name": "inbox", "patterns": ["web/src/features/inbox/**"] },
+      { "name": "shortcuts", "patterns": ["web/src/features/shortcuts/**"] },
+      { "name": "reader", "patterns": ["web/src/features/reader/**"] },
+      { "name": "web", "patterns": ["web/**"] }
+    ],
+    "rules": [
+      { "from": "tickets", "allow": ["server"] },
+      { "from": "send", "allow": ["server", "tickets"] },
+      { "from": "sync", "allow": ["server", "tickets"] },
+      { "from": "ui", "allow": [] },
+      { "from": "inbox", "allow": ["ui", "web", "tickets", "server"] },
+      { "from": "shortcuts", "allow": ["ui", "inbox"] },
+      { "from": "reader", "allow": ["ui", "web", "inbox", "shortcuts", "tickets", "server"] }
+    ]
+  }
+}

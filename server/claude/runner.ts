@@ -2,21 +2,8 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-	ChannelId,
-	ChannelKind,
-	CheckResult,
-	CollectResult,
-	ConversationRequest,
-	DraftResult,
-	PostResult,
-	SlackMessage,
-	SlackTs,
-	ThreadsResult,
-	TicketId,
-	UserId,
-} from "../domain/types.ts";
-import type { PostTarget } from "../domain/ticket.ts";
+import type { TicketId } from "../features/tickets/ticket.ts";
+import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 import {
 	CHECK_JSON_SCHEMA,
 	COLLECT_JSON_SCHEMA,
@@ -28,12 +15,18 @@ import {
 	parseDraft,
 	parsePost,
 	parseThreads,
+	type CheckResult,
+	type CollectResult,
+	type ConversationRequest,
+	type DraftResult,
+	type PostResult,
+	type ThreadsResult,
 } from "./schemas.ts";
 
-export type CollectInput = { afterSec: number; beforeSec: number };
-export type ThreadsInput = { conversations: ConversationRequest[] };
+type CollectInput = { afterSec: number; beforeSec: number };
+type ThreadsInput = { conversations: ConversationRequest[] };
 
-export type DraftTicket = {
+type DraftTicket = {
 	ticketId: TicketId;
 	channelName: string;
 	channelKind: ChannelKind;
@@ -41,9 +34,12 @@ export type DraftTicket = {
 	triggerTs: SlackTs;
 	context: SlackMessage[];
 };
-export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
+type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
 
-export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
+type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
+
+// The post run's whole input. Nothing read from Slack goes in it.
+export type PostTarget = { channelId: ChannelId; threadTs: SlackTs | null; text: string };
 
 // Token counts from the result event, kept to explain what a run cost.
 export type Usage = { cacheWrite: number; cacheRead: number; input: number; output: number; turns: number };
@@ -69,7 +65,7 @@ const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
 
 type Measured = { costUsd: number; durationMs: number; usage: Usage };
-export type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
+type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
 
 const count = (v: unknown) => (typeof v === "number" ? v : 0);
 
@@ -104,7 +100,7 @@ export function parseClaudeOutput(stdout: string): ClaudeOutput {
 	return { ok: true, structured: result.structured_output, ...measured };
 }
 
-export type RealRunnerOptions = {
+type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;
@@ -168,18 +164,16 @@ async function run<R>(
 	opts: RealRunnerOptions,
 	inv: Invocation,
 	parse: (raw: unknown) => R,
-	fail: (error: string) => R,
-): Promise<Run<R>> {
+): Promise<Run<R | { ok: false; error: string }>> {
 	const out = await spawnClaude(opts, inv);
 	return {
-		result: out.ok ? parse(out.structured) : fail(out.error),
+		result: out.ok ? parse(out.structured) : { ok: false, error: out.error },
 		costUsd: out.costUsd,
 		durationMs: out.durationMs,
 		usage: out.usage,
 	};
 }
 
-const failed = (error: string) => ({ ok: false as const, error });
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
@@ -195,7 +189,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseCollect,
-				failed,
 			),
 		threads: (input) =>
 			run(
@@ -208,7 +201,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseThreads,
-				failed,
 			),
 		draft: (input) =>
 			run(
@@ -224,7 +216,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: true,
 				},
 				parseDraft,
-				failed,
 			),
 		check: (input) =>
 			run(
@@ -237,7 +228,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parseCheck,
-				failed,
 			),
 		post: (input) =>
 			run(
@@ -250,7 +240,6 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 					noMcp: false,
 				},
 				parsePost,
-				failed,
 			),
 	};
 }

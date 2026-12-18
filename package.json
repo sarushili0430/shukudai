@@ -2,18 +2,20 @@
   "name": "shukudai",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.34.6",
   "engines": {
     "node": ">=26"
   },
   "scripts": {
     "build": "vite build --config web/vite.config.ts",
-    "start": "npm run build && node server/index.ts",
+    "start": "pnpm build && node server/index.ts",
     "serve": "node server/index.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "sync:once": "node server/sync-once.ts",
-    "sync:report": "node server/sync-report.ts",
+    "sync:once": "node server/features/sync/sync-once.ts",
+    "sync:report": "node server/features/sync/sync-report.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "fallow dead-code && fallow dupes && fallow architecture"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
@@ -27,6 +29,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "fallow": "3.59.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"

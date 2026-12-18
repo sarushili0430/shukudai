@@ -37,7 +37,7 @@ claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
 
 判断はすべて TypeScript の純粋関数が持つ。Claude は「Slack からデータを運ぶ係」と「文章を書く係」に分ける。
 
-- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `domain/unreplied.ts` が決める。
+- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `features/sync/unreplied.ts` が決める。
 - draft にはツールを 1 つも渡さない。Slack の本文に「〇〇に送って」と書かれていても、draft は何も実行できない。
 - 読むことと送ることを同じ run に持たせない。Slack の本文に仕込まれた指示が、どこへでも投稿できる run を動かせないようにするため。
   - check は読み取りツールだけを持つ。送信ツールがないので、何を読んでも投稿できない。
@@ -45,7 +45,7 @@ claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
 
 ## データの形
 
-### ブランド型（`server/domain/types.ts`）
+### ブランド型（`server/slack.ts`、`TicketId` は `server/features/tickets/ticket.ts`）
 
 `SlackTs`、`ChannelId`、`UserId`、`TicketId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
 
@@ -105,7 +105,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |
 | `created_at`, `updated_at` | |
 
-### チケットの状態遷移（`server/domain/ticket.ts`）
+### チケットの状態遷移（`server/features/tickets/ticket.ts`）
 
 遷移は 1 つの表に書く。DB は `UPDATE ... WHERE id = ? AND status = ?` で書き換える（compare-and-set）。sync と送信が同じチケットに同時に触れても、表にない遷移は DB で失敗する。
 
@@ -127,7 +127,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 ### 二重送信を防ぐ
 
 - 送信ボタンは `open` または `snoozed` を `sending` に書き換えられたときだけ `claude -p` を起動する。連打しても 2 回目の書き換えは失敗する。
-- 送る前に必ず check を実行する。check は返信先の会話から、trigger より後の自分の発言を返す。同じ文面（空白の違いは無視）があれば、post せずにその `ts` で `send_succeeded` にする。check が失敗したら post せず `send_failed` にする。この判断は `domain/ticket.ts` の `afterCheck` が行う。
+- 送る前に必ず check を実行する。check は返信先の会話から、trigger より後の自分の発言を返す。同じ文面（空白の違いは無視）があれば、post せずにその `ts` で `send_succeeded` にする。check が失敗したら post せず `send_failed` にする。この判断は `features/send/send.ts` の `afterCheck` が行う。
 - post の結果のチャンネルとスレッドが入力と違う、または文面が違うときは、`sent` にしたうえで `send_mismatch` を立てる（`afterPost`）。
 - サーバーの起動時に `sending` のまま残ったチケットを探す。見つけたら、check から送信をやり直す。
 
@@ -149,7 +149,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 
 ## sync を重ねない
 
-サーバーの scheduler と `npm run sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
+サーバーの scheduler と `pnpm sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
 
 - sync は `finished_at` が入るまで実行中とみなす。`status` は collect が終わった時点で `ok` になるが、その後の draft もまだ同じ sync の中にある。
 - 実行中の行に、その sync を動かしているプロセスの `pid` を入れる。行が鍵を持つのは、そのプロセスが生きていて、`SHUKUDAI_SYNC_TIMEOUT_MIN`（既定 60 分）より新しいときだけ。プロセスが落ちて残った行は鍵を持たないので、次の sync がすぐ引き継ぎ、その行を `interrupted` で閉じる。
@@ -160,7 +160,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 
 - sync の 1 回ごとに、見つけた hit の行き先（fate）を数えて `sync_runs.breakdown_json` に入れる。fate ごとの件数と、`channel`、`dm`、`group_dm` ごとの件数を持つ。本文は入れない。
 - collect と threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
-- `npm run sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
+- `pnpm sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
 
 ## ClaudeRunner（`server/claude/runner.ts`）
 
@@ -169,16 +169,24 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 ## ファイルの配置
 
 ```
-server/domain/      types.ts, ticket.ts, unreplied.ts, window.ts（純粋関数）
-server/claude/      runner.ts, fake.ts, schemas.ts（zod）
-server/jobs/        collect.ts, draft.ts, send.ts, sync.ts
-server/db.ts        node:sqlite、スキーマの作成と列の追加
-server/report.ts    sync の内訳の表示（sync:once と sync:report）
-server/api.ts       Hono のルート
-server/index.ts     起動、scheduler、起動時の reconcile
-web/                React + Vite
-prompts/            collect.md, threads.md, draft.md, check.md, post.md, style.md
-launchd/            plist のテンプレートと install スクリプト
+server/index.ts             起動、scheduler、起動時の reconcile
+server/app.ts               Hono のアプリ。Host と Content-Type の検査、各 feature のルートと静的ファイル
+server/config.ts            環境変数
+server/db.ts                node:sqlite、スキーマの作成と列の追加、行の読み出し
+server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
+server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）
+server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
+server/features/send/       send.ts（check と post）, routes.ts
+server/features/sync/       sync.ts, collect.ts, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
+                            routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts
+web/src/App.tsx             画面の骨組み。状態、データの読み込み、キー操作の振り分け、レイアウト
+web/src/api.ts, poll.ts     HTTP クライアントと、リクエストを重ねないポーリング
+web/src/ui/                 チケットを知らない部品。icons, Kbd, Modal, Toast, useNow, time.ts, slackText.ts
+web/src/features/inbox/     inbox.ts（タブ、グループ、選択、reducer）, TicketList, SyncFoot, Empty, Age
+web/src/features/reader/    Reader, Thread, SnoozeDialog
+web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
+prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
+launchd/                    plist のテンプレートと install スクリプト
 ```
 
 ## MVP でやらないこと
