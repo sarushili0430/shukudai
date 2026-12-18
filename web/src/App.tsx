@@ -23,8 +23,9 @@ import {
 } from "./features/inbox/inbox.ts";
 import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
 import { TicketList } from "./features/inbox/TicketList.tsx";
-import { capFor, commandFor, type Command } from "./keys.ts";
-import { KeysDialog, SnoozeDialog } from "./overlays.tsx";
+import { KeysDialog } from "./features/shortcuts/KeysDialog.tsx";
+import { capFor, commandFor, type Command } from "./features/shortcuts/keys.ts";
+import { SnoozeDialog } from "./overlays.tsx";
 import { Reader, type TicketCommand } from "./Reader.tsx";
 import { IconAlert } from "./ui/icons.tsx";
 import { Kbd } from "./ui/Kbd.tsx";

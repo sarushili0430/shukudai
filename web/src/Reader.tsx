@@ -4,7 +4,7 @@ import { tsToMs, type SlackMessage } from "../../server/slack.ts";
 import type { Ticket } from "./api.ts";
 import { Age } from "./features/inbox/Age.tsx";
 import { foldThread, isTrigger, kindLabel, placeName, sendable, tabOf, type Edit, type SaveState } from "./features/inbox/inbox.ts";
-import { capFor } from "./keys.ts";
+import { capFor } from "./features/shortcuts/keys.ts";
 import { IconCheck, IconClock, IconDown, IconFold, IconOut, IconPencil, IconUp } from "./ui/icons.tsx";
 import { Kbd } from "./ui/Kbd.tsx";
 import { slackText } from "./ui/slackText.ts";
