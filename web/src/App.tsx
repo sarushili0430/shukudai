@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DRAFT_EDITABLE, canApply } from "../../server/domain/ticket.ts";
 import { api, type Status, type Ticket } from "./api.ts";
 import { slackText } from "./slackText.ts";
 import { clock, elapsed, overdue } from "./time.ts";
@@ -232,8 +233,7 @@ function Detail(props: {
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [pending, setPending] = useState(false);
 	const finished = t.status === "sent" || t.status === "dismissed" || t.status === "auto_done";
-	const editable = !pending && (t.status === "open" || t.status === "snoozed" || t.status === "not_needed");
-	const sendable = t.status === "open" || t.status === "snoozed";
+	const editable = !pending && DRAFT_EDITABLE.has(t.status);
 
 	const save = (value: string) => {
 		if (timer.current) clearTimeout(timer.current);
@@ -312,7 +312,7 @@ function Detail(props: {
 					{t.lastError && <p className="error">送信できませんでした: {t.lastError}</p>}
 					{error && <p className="error">操作できませんでした: {error}</p>}
 					<div className="actions">
-						{sendable && (
+						{canApply(t.status, "send_started") && (
 							<button
 								className="primary"
 								disabled={pending || text.trim() === ""}
@@ -326,12 +326,12 @@ function Detail(props: {
 								送信中…
 							</button>
 						)}
-						{t.status === "not_needed" && (
+						{canApply(t.status, "reopen") && (
 							<button className="secondary" disabled={pending} onClick={() => run(() => api.reopen(t.id))}>
 								未対応に戻す
 							</button>
 						)}
-						{t.status === "open" && (
+						{canApply(t.status, "snooze") && (
 							<>
 								<button className="secondary" disabled={pending} onClick={() => run(() => api.snooze(t.id, "3h"))}>
 									スヌーズ 3時間
@@ -341,7 +341,7 @@ function Detail(props: {
 								</button>
 							</>
 						)}
-						{editable && (
+						{canApply(t.status, "dismiss") && (
 							<button className="quiet" disabled={pending} onClick={() => run(() => api.dismiss(t.id))}>
 								対応不要
 							</button>

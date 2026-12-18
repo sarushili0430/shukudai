@@ -110,7 +110,9 @@ export function createApp(deps: AppDeps) {
 		const id = ticketId(c);
 		const b = await body(c, draftBody);
 		if (!id || !b) return c.json({ error: "bad request" }, 400);
-		if (!updateDraft(db, id, b.draft, now())) return c.json({ error: getTicket(db, id) ? "not editable" : "not_found" }, 409);
+		if (!updateDraft(db, id, b.draft, now())) {
+			return getTicket(db, id) ? c.json({ error: "not editable" }, 409) : c.json({ error: "not_found" }, 404);
+		}
 		return c.json({ ticket: getTicket(db, id) });
 	});
 

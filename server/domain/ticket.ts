@@ -28,6 +28,8 @@ const TRANSITIONS: {
 	send_failed: { from: ["sending"], to: () => "open" },
 };
 
+export const canApply = (from: TicketStatus, type: TicketEvent["type"]) => TRANSITIONS[type].from.includes(from);
+
 export function nextStatus(from: TicketStatus, event: TicketEvent): TicketStatus | null {
 	const rule = TRANSITIONS[event.type] as { from: readonly TicketStatus[]; to: (e: TicketEvent) => TicketStatus };
 	return rule.from.includes(from) ? rule.to(event) : null;
