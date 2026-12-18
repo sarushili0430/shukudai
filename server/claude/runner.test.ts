@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseClaudeOutput } from "./runner.ts";
-import { parseCollect, parseSend } from "./schemas.ts";
+import { parseCheck, parseCollect, parsePost } from "./schemas.ts";
 
 // Shape measured from a real `claude -p --output-format json --json-schema` run.
 const output = (result: object) =>
@@ -52,10 +52,18 @@ describe("parseCollect", () => {
 	});
 });
 
-describe("parseSend", () => {
-	it("requires ts and postedText on success", () => {
-		const sent = { ok: true, error: null, outcome: "sent", ts: "1.000001", postedText: "了解です" };
-		expect(parseSend(sent)).toMatchObject({ ok: true, outcome: "sent", ts: "1.000001" });
-		expect(parseSend({ ...sent, ts: null })).toMatchObject({ ok: false });
+describe("parseCheck", () => {
+	it("keeps no messages distinct from a failed read", () => {
+		expect(parseCheck({ ok: true, error: null, myMessages: [] })).toEqual({ ok: true, myMessages: [] });
+		expect(parseCheck({ ok: false, error: "channel_not_found", myMessages: [] })).toEqual({ ok: false, error: "channel_not_found" });
+	});
+});
+
+describe("parsePost", () => {
+	it("requires channelId, ts and postedText on success", () => {
+		const sent = { ok: true, error: null, channelId: "C1", threadTs: "1.000000", ts: "1.000001", postedText: "了解です" };
+		expect(parsePost(sent)).toMatchObject({ ok: true, channelId: "C1", threadTs: "1.000000", ts: "1.000001" });
+		expect(parsePost({ ...sent, ts: null })).toMatchObject({ ok: false });
+		expect(parsePost({ ...sent, channelId: null })).toMatchObject({ ok: false });
 	});
 });

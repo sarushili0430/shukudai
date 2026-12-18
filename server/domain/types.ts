@@ -107,6 +107,12 @@ export type Ticket = {
 export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string };
 export type DraftResult = { ok: true; drafts: DraftOutput[] } | { ok: false; error: string };
 
-export type SendResult =
-	| { ok: true; outcome: "sent" | "already_posted"; ts: SlackTs; postedText: string }
+// What the read-only check run found: my messages after the trigger in the reply conversation.
+export type CheckResult =
+	| { ok: true; myMessages: { ts: SlackTs; userId: UserId; text: string }[] }
+	| { ok: false; error: string };
+
+// Where the write-only post run says Slack put the message.
+export type PostResult =
+	| { ok: true; channelId: ChannelId; threadTs: SlackTs | null; ts: SlackTs; postedText: string }
 	| { ok: false; error: string };

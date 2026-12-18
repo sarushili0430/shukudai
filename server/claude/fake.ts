@@ -1,6 +1,6 @@
 // In-memory Slack standing in for claude -p when SHUKUDAI_CLAUDE=fake, and in tests.
 // Nothing here reaches the network.
-import { replyTarget, sameText } from "../domain/ticket.ts";
+import { replyTarget } from "../domain/ticket.ts";
 import {
 	compareTs,
 	parseSlackTs,
@@ -30,17 +30,22 @@ export type FakeControls = {
 	failCollect: boolean;
 	// Collect succeeds this many times, then fails. null means never.
 	failCollectAfter: number | null;
-	failSend: boolean;
+	failCheck: boolean;
+	// "before" fails without posting. "after" posts, then reports failure, like a timeout after Slack accepted it.
+	failPost: "before" | "after" | null;
 	sendDelayMs: number;
 	// Lets a test make Slack store something other than what was sent.
 	mangleSent: ((text: string) => string) | null;
+	// Lets a test make Slack place the post somewhere other than asked.
+	misroutePost: { channelId?: ChannelId; threadTs?: SlackTs | null } | null;
 };
 
 export type FakeRunner = ClaudeRunner & {
 	slack: FakeSlack;
 	controls: FakeControls;
-	calls: { collect: number; draft: number; send: number };
-	post(message: Omit<FakeMessage, "ts">): FakeMessage;
+	calls: { collect: number; draft: number; check: number; post: number };
+	// Puts a message into the fake Slack, as if someone wrote it now.
+	append(message: Omit<FakeMessage, "ts">): FakeMessage;
 };
 
 const strip = ({ ts, userId, userName, text, isBot }: FakeMessage): SlackMessage => ({ ts, userId, userName, text, isBot });
@@ -51,12 +56,14 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 	const ctl: FakeControls = {
 		failCollect: false,
 		failCollectAfter: null,
-		failSend: false,
+		failCheck: false,
+		failPost: null,
 		sendDelayMs: 0,
 		mangleSent: null,
+		misroutePost: null,
 		...controls,
 	};
-	const calls = { collect: 0, draft: 0, send: 0 };
+	const calls = { collect: 0, draft: 0, check: 0, post: 0 };
 	let seq = 0;
 
 	const channel = (id: ChannelId) => {
@@ -74,7 +81,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 	const rootOf = (m: FakeMessage) =>
 		replyTarget({ channelId: m.channelId, channelKind: channel(m.channelId).kind, threadTs: m.threadTs, triggerTs: m.ts }).threadTs;
 
-	const post: FakeRunner["post"] = (message) => {
+	const append: FakeRunner["append"] = (message) => {
 		const ts = parseSlackTs(`${Math.floor(now() / 1000)}.${String(++seq).padStart(6, "0")}`);
 		const full = { ...message, ts };
 		slack.messages.push(full);
@@ -85,7 +92,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		slack,
 		controls: ctl,
 		calls,
-		post,
+		append,
 
 		async collect(input) {
 			calls.collect++;
@@ -133,23 +140,30 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 			return ran({ ok: true, drafts });
 		},
 
-		async send(input) {
-			calls.send++;
+		async check(input) {
+			calls.check++;
+			if (ctl.failCheck) return ran({ ok: false, error: "Slack read failed (fake)" });
+			const myMessages = conversation(input.channelId, input.threadTs)
+				.filter((m) => m.userId === input.myUserId && compareTs(m.ts, input.triggerTs) > 0)
+				.map(({ ts, userId, text }) => ({ ts, userId, text }));
+			return ran({ ok: true, myMessages });
+		},
+
+		async post(input) {
+			calls.post++;
 			if (ctl.sendDelayMs > 0) await new Promise((r) => setTimeout(r, ctl.sendDelayMs));
-			if (ctl.failSend) return ran({ ok: false, error: "Slack send failed (fake)" });
-			const already = conversation(input.channelId, input.threadTs).find(
-				(m) => m.userId === slack.me && compareTs(m.ts, input.triggerTs) > 0 && sameText(m.text, input.text),
-			);
-			if (already) return ran({ ok: true, outcome: "already_posted", ts: already.ts, postedText: already.text });
-			const posted = post({
+			if (ctl.failPost === "before") return ran({ ok: false, error: "Slack send failed (fake)" });
+			const posted = append({
 				channelId: input.channelId,
 				threadTs: input.threadTs,
+				...ctl.misroutePost,
 				userId: slack.me,
 				userName: slack.myName,
 				text: ctl.mangleSent ? ctl.mangleSent(input.text) : input.text,
 				isBot: false,
 			});
-			return ran({ ok: true, outcome: "sent", ts: posted.ts, postedText: posted.text });
+			if (ctl.failPost === "after") return ran({ ok: false, error: "timed out after Slack accepted the post (fake)" });
+			return ran({ ok: true, channelId: posted.channelId, threadTs: posted.threadTs, ts: posted.ts, postedText: posted.text });
 		},
 	};
 }

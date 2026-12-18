@@ -19,17 +19,20 @@ launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
            ├─ Hono API    チケットの取得・操作・送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
-claude -p は 3 種類。どれも ClaudeRunner 経由で呼ぶ
+claude -p は 4 種類。どれも ClaudeRunner 経由で呼ぶ
            ├─ collect     Slack 読み取りツールだけ許可。生データを返す
            ├─ draft       ツールなし。仕分け・要約・返信案を返す
-           └─ send        送信ツールと読み取りツールだけ許可
+           ├─ check       読み取りツールだけ許可。送信前に自分の投稿を探す
+           └─ post        送信ツールだけ許可。宛先と文面だけを受け取る
 ```
 
 判断はすべて TypeScript の純粋関数が持つ。Claude は「Slack からデータを運ぶ係」と「文章を書く係」に分ける。
 
 - collect は判断しない。メッセージを運ぶだけにする。未返信かどうかは `domain/unreplied.ts` が決める。
 - draft にはツールを 1 つも渡さない。Slack の本文に「〇〇に送って」と書かれていても、draft は何も実行できない。
-- send には、自分が確定した文面と宛先だけを渡す。スレッドの本文は渡さない。
+- 読むことと送ることを同じ run に持たせない。Slack の本文に仕込まれた指示が、どこへでも投稿できる run を動かせないようにするため。
+  - check は読み取りツールだけを持つ。送信ツールがないので、何を読んでも投稿できない。
+  - post は送信ツールだけを持つ。入力は `channelId`、`threadTs`、`text` だけで、Slack から読んだものは何も入らない。
 
 ## データの形
 
@@ -100,8 +103,9 @@ type Recheck = { ticketId: TicketId; messagesAfterTrigger: SlackMessage[] };
 ### 二重送信を防ぐ
 
 - 送信ボタンは `open` または `snoozed` を `sending` に書き換えられたときだけ `claude -p` を起動する。連打しても 2 回目の書き換えは失敗する。
-- send のプロンプトは、送る前にスレッドを読むように指示する。trigger より後に自分の発言で同じ文面があれば、送らずにその `ts` を返す。
-- サーバーの起動時に `sending` のまま残ったチケットを探す。見つけたら、上と同じ確認つきで send をやり直す。
+- 送る前に必ず check を実行する。check は返信先の会話から、trigger より後の自分の発言を返す。同じ文面（空白の違いは無視）があれば、post せずにその `ts` で `send_succeeded` にする。check が失敗したら post せず `send_failed` にする。この判断は `domain/ticket.ts` の `afterCheck` が行う。
+- post の結果のチャンネルとスレッドが入力と違う、または文面が違うときは、`sent` にしたうえで `send_mismatch` を立てる（`afterPost`）。
+- サーバーの起動時に `sending` のまま残ったチケットを探す。見つけたら、check から送信をやり直す。
 
 ## sync の流れ
 
@@ -126,7 +130,7 @@ server/db.ts        node:sqlite、スキーマの作成
 server/api.ts       Hono のルート
 server/index.ts     起動、scheduler、起動時の reconcile
 web/                React + Vite
-prompts/            collect.md, draft.md, send.md, style.md
+prompts/            collect.md, draft.md, check.md, post.md, style.md
 launchd/            plist のテンプレートと install スクリプト
 ```
 

@@ -32,7 +32,7 @@ describe("api", () => {
 		expect([a.status, b.status].sort()).toEqual([202, 409]);
 		await vi.waitFor(() => expect(getTicket(s.db, s.ticket.id)!.status).toBe("sent"));
 		expect(s.slack.messages.filter((m) => m.userId === ME).map((m) => m.text)).toEqual(["お送りします"]);
-		expect(s.runner.calls.send).toBe(1);
+		expect(s.runner.calls.post).toBe(1);
 	});
 
 	it("sends the edited text, not the generated draft", async () => {

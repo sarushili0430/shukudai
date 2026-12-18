@@ -5,21 +5,25 @@ import { join } from "node:path";
 import type {
 	ChannelId,
 	ChannelKind,
+	CheckResult,
 	CollectResult,
 	DraftResult,
-	SendResult,
+	PostResult,
 	SlackMessage,
 	SlackTs,
 	TicketId,
 	UserId,
 } from "../domain/types.ts";
+import type { PostTarget } from "../domain/ticket.ts";
 import {
+	CHECK_JSON_SCHEMA,
 	COLLECT_JSON_SCHEMA,
 	DRAFT_JSON_SCHEMA,
-	SEND_JSON_SCHEMA,
+	POST_JSON_SCHEMA,
+	parseCheck,
 	parseCollect,
 	parseDraft,
-	parseSend,
+	parsePost,
 } from "./schemas.ts";
 
 export type RecheckRequest = {
@@ -41,25 +45,23 @@ export type DraftTicket = {
 };
 export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
 
-export type SendInput = {
-	myUserId: UserId;
-	channelId: ChannelId;
-	threadTs: SlackTs | null;
-	triggerTs: SlackTs;
-	text: string;
-};
+export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
 
 export type Run<R> = { result: R; costUsd: number; durationMs: number };
 
 export interface ClaudeRunner {
 	collect(input: CollectInput): Promise<Run<CollectResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
-	send(input: SendInput): Promise<Run<SendResult>>;
+	// Reads the reply conversation. Has no tool that writes.
+	check(input: CheckInput): Promise<Run<CheckResult>>;
+	// Posts the text. Has no tool that reads, and its input holds nothing read from Slack.
+	post(input: PostTarget): Promise<Run<PostResult>>;
 }
 
 const SLACK = "mcp__claude_ai_Slack__";
 const READ_TOOLS = [`${SLACK}slack_search_public_and_private`, `${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
-const SEND_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`, `${SLACK}slack_send_message`];
+const CHECK_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
+const POST_TOOLS = [`${SLACK}slack_send_message`];
 
 export type ClaudeOutput =
 	| { ok: true; structured: unknown; costUsd: number; durationMs: number }
@@ -89,6 +91,7 @@ export type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;
+	// send covers both the check and the post run.
 	models: { collect: string; draft: string; send: string };
 	timeoutMs: number;
 };
@@ -192,17 +195,30 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 				parseDraft,
 				failed,
 			),
-		send: (input) =>
+		check: (input) =>
 			run(
 				opts,
 				{
-					prompt: render(opts, "send", { INPUT_JSON: json(input) }),
+					prompt: render(opts, "check", { INPUT_JSON: json(input) }),
 					model: opts.models.send,
-					schema: SEND_JSON_SCHEMA,
-					allowedTools: SEND_TOOLS,
+					schema: CHECK_JSON_SCHEMA,
+					allowedTools: CHECK_TOOLS,
 					noMcp: false,
 				},
-				parseSend,
+				parseCheck,
+				failed,
+			),
+		post: (input) =>
+			run(
+				opts,
+				{
+					prompt: render(opts, "post", { INPUT_JSON: json(input) }),
+					model: opts.models.send,
+					schema: POST_JSON_SCHEMA,
+					allowedTools: POST_TOOLS,
+					noMcp: false,
+				},
+				parsePost,
 				failed,
 			),
 	};

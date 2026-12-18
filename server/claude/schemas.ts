@@ -10,9 +10,10 @@ import {
 	parseSlackTs,
 	parseTicketId,
 	parseUserId,
+	type CheckResult,
 	type CollectResult,
 	type DraftResult,
-	type SendResult,
+	type PostResult,
 	type SlackMessage,
 } from "../domain/types.ts";
 
@@ -64,12 +65,21 @@ const draftWire = z.object({
 	),
 });
 
-const sendWire = z.object({
-	ok: z.boolean(),
+const checkWire = z.object({
+	ok: z.boolean().describe("false if any Slack call failed"),
 	error: z.string().nullable(),
-	outcome: z.enum(["sent", "already_posted"]).nullable(),
-	ts: slackTs.nullable().describe("ts of the message now in Slack"),
-	postedText: z.string().nullable().describe("text of that message as Slack returned it"),
+	myMessages: z
+		.array(z.object({ ts: slackTs, userId: slackId, text: z.string().describe("full message text, verbatim") }))
+		.describe("every message by myUserId after triggerTs in the conversation, oldest first; empty if none"),
+});
+
+const postWire = z.object({
+	ok: z.boolean().describe("false if slack_send_message failed"),
+	error: z.string().nullable(),
+	channelId: slackId.nullable().describe("channel of the posted message, as the tool response gives it"),
+	threadTs: slackTs.nullable().describe("thread_ts of the posted message as the tool response gives it; null for a top-level post"),
+	ts: slackTs.nullable().describe("ts of the posted message"),
+	postedText: z.string().nullable().describe("text of the posted message as Slack returned it"),
 });
 
 const jsonSchema = (schema: z.ZodType) => {
@@ -79,7 +89,8 @@ const jsonSchema = (schema: z.ZodType) => {
 
 export const COLLECT_JSON_SCHEMA = jsonSchema(collectWire);
 export const DRAFT_JSON_SCHEMA = jsonSchema(draftWire);
-export const SEND_JSON_SCHEMA = jsonSchema(sendWire);
+export const CHECK_JSON_SCHEMA = jsonSchema(checkWire);
+export const POST_JSON_SCHEMA = jsonSchema(postWire);
 
 const toMessage = (m: z.infer<typeof message>): SlackMessage => ({
 	ts: parseSlackTs(m.ts),
@@ -124,11 +135,30 @@ export function parseDraft(raw: unknown): DraftResult {
 	return { ok: true, drafts: r.data.drafts.map((d) => ({ ...d, ticketId: parseTicketId(d.ticketId) })) };
 }
 
-export function parseSend(raw: unknown): SendResult {
-	const r = sendWire.safeParse(raw);
+export function parseCheck(raw: unknown): CheckResult {
+	const r = checkWire.safeParse(raw);
 	if (!r.success) return invalid(r.error);
 	const w = r.data;
-	if (!w.ok) return { ok: false, error: w.error ?? "send reported failure" };
-	if (w.outcome === null || w.ts === null || w.postedText === null) return { ok: false, error: "ok without outcome, ts or postedText" };
-	return { ok: true, outcome: w.outcome, ts: parseSlackTs(w.ts), postedText: w.postedText };
+	if (!w.ok) return { ok: false, error: w.error ?? "check reported failure" };
+	return {
+		ok: true,
+		myMessages: w.myMessages.map((m) => ({ ts: parseSlackTs(m.ts), userId: parseUserId(m.userId), text: m.text })),
+	};
+}
+
+export function parsePost(raw: unknown): PostResult {
+	const r = postWire.safeParse(raw);
+	if (!r.success) return invalid(r.error);
+	const w = r.data;
+	if (!w.ok) return { ok: false, error: w.error ?? "post reported failure" };
+	if (w.channelId === null || w.ts === null || w.postedText === null) {
+		return { ok: false, error: "ok without channelId, ts or postedText" };
+	}
+	return {
+		ok: true,
+		channelId: parseChannelId(w.channelId),
+		threadTs: w.threadTs === null ? null : parseSlackTs(w.threadTs),
+		ts: parseSlackTs(w.ts),
+		postedText: w.postedText,
+	};
 }

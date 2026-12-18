@@ -43,7 +43,7 @@ export function harness(controls: Partial<FakeControls> = {}) {
 	};
 
 	const reply = (to: { channelId: FakeMessage["channelId"]; threadTs: SlackTs | null }, text = "返信しました") =>
-		runner.post({ channelId: to.channelId, threadTs: to.threadTs, userId: ME, userName: "自分", text, isBot: false });
+		runner.append({ channelId: to.channelId, threadTs: to.threadTs, userId: ME, userName: "自分", text, isBot: false });
 
 	const all = (): Ticket[] => ticketsWithStatus(db, ["drafting", "open", "snoozed", "not_needed", "sending", "sent", "dismissed", "auto_done"]);
 

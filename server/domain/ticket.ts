@@ -1,4 +1,5 @@
-import type { ChannelId, SendResult, SlackTs, Ticket, TicketKind, TicketStatus } from "./types.ts";
+import { compareTs } from "./types.ts";
+import type { ChannelId, CheckResult, PostResult, SlackTs, Ticket, TicketKind, TicketStatus, UserId } from "./types.ts";
 
 export type TicketEvent =
 	| { type: "drafted"; kind: TicketKind; summary: string; draft: string }
@@ -105,12 +106,27 @@ const normalize = (s: string) => s.normalize("NFKC").replace(/\s+/g, " ").trim()
 
 export const sameText = (a: string, b: string) => normalize(a) === normalize(b);
 
-export function sendEvent(result: SendResult, intendedText: string): TicketEvent {
-	if (!result.ok) return { type: "send_failed", error: result.error };
+// The post run's whole input. Nothing read from Slack goes in it.
+export type PostTarget = { channelId: ChannelId; threadTs: SlackTs | null; text: string };
+
+const sameThread = (a: SlackTs | null, b: SlackTs | null) => (a === null || b === null ? a === b : compareTs(a, b) === 0);
+
+// After the read-only check: the text is already in Slack (a retry after a crash), it still needs a post, or the check failed.
+export function afterCheck(check: CheckResult, me: UserId, triggerTs: SlackTs, text: string): TicketEvent | { type: "post" } {
+	if (!check.ok) return { type: "send_failed", error: `check failed: ${check.error}` };
+	const earlier = check.myMessages.find((m) => m.userId === me && compareTs(m.ts, triggerTs) > 0 && sameText(m.text, text));
+	if (earlier) return { type: "send_succeeded", sentTs: earlier.ts, sentText: earlier.text, mismatch: false };
+	return { type: "post" };
+}
+
+// A post that landed in another channel or thread, or with other text, is still sent but flagged for the user.
+export function afterPost(post: PostResult, target: PostTarget): TicketEvent {
+	if (!post.ok) return { type: "send_failed", error: post.error };
+	const misplaced = post.channelId !== target.channelId || !sameThread(post.threadTs, target.threadTs);
 	return {
 		type: "send_succeeded",
-		sentTs: result.ts,
-		sentText: result.postedText,
-		mismatch: !sameText(result.postedText, intendedText),
+		sentTs: post.ts,
+		sentText: post.postedText,
+		mismatch: misplaced || !sameText(post.postedText, target.text),
 	};
 }

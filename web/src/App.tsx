@@ -361,7 +361,7 @@ function DoneNote({ ticket: t }: { ticket: Ticket }) {
 			<p>送信しました。</p>
 			<blockquote>{t.sentText}</blockquote>
 			{t.sendMismatch && (
-				<p className="error">Slackに残った文面が送信した返信案と違います。Slackで確認してください。</p>
+				<p className="error">Slackに残った投稿の文面か投稿先が、送信した返信案と違います。Slackで確認してください。</p>
 			)}
 		</div>
 	);
