@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconAlert, IconCheck, IconClose } from "./icons.tsx";
 import { Kbd } from "./Kbd.tsx";
 
@@ -10,6 +11,22 @@ export type ToastState<Undo extends { label: string } = { label: string }> = {
 	// The key that does what the pointer just did.
 	hint: string | null;
 };
+
+const TOAST_MS = 7000;
+
+// The toast on screen. A newer one replaces it, and each closes itself after TOAST_MS.
+export function useToast<Undo extends { label: string }>() {
+	const [toast, setToast] = useState<ToastState<Undo> | null>(null);
+	const key = useRef(0);
+	const show = useCallback((t: Omit<ToastState<Undo>, "key">) => setToast({ ...t, key: ++key.current }), []);
+	useEffect(() => {
+		if (!toast) return;
+		const id = setTimeout(() => setToast((t) => (t?.key === toast.key ? null : t)), TOAST_MS);
+		return () => clearTimeout(id);
+	}, [toast]);
+	const close = useCallback(() => setToast(null), []);
+	return { toast, show, close };
+}
 
 export function Toast(props: { toast: ToastState; onUndo: () => void; onClose: () => void }) {
 	const { toast } = props;

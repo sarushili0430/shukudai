@@ -27,10 +27,12 @@ import { Reader, type TicketCommand } from "./features/reader/Reader.tsx";
 import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
 import { capFor, commandFor, type Command } from "./features/shortcuts/keys.ts";
 import { KeysDialog } from "./features/shortcuts/KeysDialog.tsx";
+import { poll, type Poller } from "./poll.ts";
 import { IconAlert } from "./ui/icons.tsx";
 import { Kbd } from "./ui/Kbd.tsx";
 import { clock } from "./ui/time.ts";
-import { Toast, type ToastState } from "./ui/Toast.tsx";
+import { Toast, useToast } from "./ui/Toast.tsx";
+import { useNow } from "./ui/useNow.ts";
 
 type Action =
 	| { type: "send"; text: string }
@@ -70,59 +72,12 @@ function doneMessage(t: Ticket, a: Action, now: number): string {
 }
 
 const SAVE_DELAY_MS = 800;
-const TOAST_MS = 7000;
 
 function syncFailure(status: Status | null): string | null {
 	if (!status || status.consecutiveFailures === 0) return null;
 	const what =
 		status.consecutiveFailures === 1 ? "直近の同期に失敗しました" : `同期に${status.consecutiveFailures}回続けて失敗しています`;
 	return `${what}。エラー: ${status.lastRun?.error ?? "不明"}`;
-}
-
-function useNow(ms: number) {
-	const [now, setNow] = useState(Date.now());
-	useEffect(() => {
-		const id = setInterval(() => setNow(Date.now()), ms);
-		return () => clearInterval(id);
-	}, [ms]);
-	return now;
-}
-
-type Poller = { now: () => void; stop: () => void };
-
-// Runs fn, then again delay() after each run ends, so two requests never overlap. now() runs it at once,
-// or right after the run in flight, whose answer may predate whatever asked for a fresh one.
-function poll(fn: () => Promise<void>, delay: () => number): Poller {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let running = false;
-	let again = false;
-	let stopped = false;
-	const tick = () => {
-		clearTimeout(timer);
-		if (running) {
-			again = true;
-			return;
-		}
-		running = true;
-		void fn().finally(() => {
-			running = false;
-			if (stopped) return;
-			if (again) {
-				again = false;
-				tick();
-			} else {
-				timer = setTimeout(tick, delay());
-			}
-		});
-	};
-	tick();
-	return {
-		now: tick,
-		stop: () => {
-			stopped = true;
-			clearTimeout(timer);
-		},
-	};
 }
 
 export function App() {
@@ -141,19 +96,11 @@ export function App() {
 	const [tab, setTab] = useState<Tab>("todo");
 	const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
 	const [overlay, setOverlay] = useState<Overlay>(null);
-	const [toast, setToast] = useState<ToastState<{ ticket: Ticket; label: string }> | null>(null);
 	const listRef = useRef<HTMLElement>(null);
 	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
-
-	const toastKey = useRef(0);
-	const showToast = useCallback((t: Omit<ToastState<{ ticket: Ticket; label: string }>, "key">) => setToast({ ...t, key: ++toastKey.current }), []);
-	useEffect(() => {
-		if (!toast) return;
-		const id = setTimeout(() => setToast((t) => (t?.key === toast.key ? null : t)), TOAST_MS);
-		return () => clearTimeout(id);
-	}, [toast]);
+	const { toast, show: showToast, close: closeToast } = useToast<{ ticket: Ticket; label: string }>();
 
 	// ---- drafts: debounced per ticket, one save in flight per ticket, retried after the next good refresh
 
@@ -356,7 +303,7 @@ export function App() {
 	const undo = async () => {
 		const target = toast?.undo?.ticket;
 		if (!target) return;
-		setToast(null);
+		closeToast();
 		const result = await actOnce(target, { type: "reopen" });
 		if (result === null) return;
 		if (typeof result === "string") {
@@ -550,7 +497,7 @@ export function App() {
 				) : (
 					<Empty tab={tab} inbox={inbox} now={now} onSync={() => void sync()} />
 				)}
-				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={() => setToast(null)} />}
+				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			</main>
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
 			{overlay?.type === "snooze" && (
