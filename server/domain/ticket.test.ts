@@ -27,7 +27,7 @@ const SPEC: Array<[TicketStatus[], string, TicketStatus]> = [
 	[["open"], "snooze", "snoozed"],
 	[["snoozed"], "snooze_expired", "open"],
 	[["open", "snoozed", "not_needed"], "dismiss", "dismissed"],
-	[["not_needed"], "reopen", "open"],
+	[["not_needed", "snoozed", "dismissed"], "reopen", "open"],
 	[["open", "snoozed"], "send_started", "sending"],
 	[["sending"], "send_succeeded", "sent"],
 	[["sending"], "send_failed", "open"],
@@ -48,9 +48,12 @@ describe("ticket transitions", () => {
 		}
 	}
 
-	it("terminal statuses accept no event", () => {
+	it("finished tickets accept no event, except reopening a dismissed one", () => {
 		for (const from of ["sent", "dismissed", "auto_done"] as const) {
-			for (const event of Object.values(EVENTS)) expect(transition(from, event)).toBeNull();
+			for (const event of Object.values(EVENTS)) {
+				const undo = from === "dismissed" && event.type === "reopen";
+				expect(transition(from, event) === null).toBe(!undo);
+			}
 		}
 	});
 
@@ -58,6 +61,7 @@ describe("ticket transitions", () => {
 		expect(transition("open", { type: "snooze", until: 123 })).toMatchObject({ status: "snoozed", snoozeUntil: 123 });
 		expect(transition("snoozed", { type: "snooze_expired" })).toMatchObject({ status: "open", snoozeUntil: null });
 		expect(transition("snoozed", EVENTS.send_started!)).toMatchObject({ status: "sending", snoozeUntil: null });
+		expect(transition("snoozed", EVENTS.reopen!)).toMatchObject({ status: "open", snoozeUntil: null });
 	});
 
 	it("send_started pins the text to send, send_failed records the error", () => {

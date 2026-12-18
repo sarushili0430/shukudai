@@ -117,12 +117,12 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `open` | `snooze(until)` | `snoozed` |
 | `snoozed` | `snooze_expired` | `open` |
 | `open`, `snoozed`, `not_needed` | `dismiss` | `dismissed` |
-| `not_needed` | `reopen` | `open` |
+| `not_needed`, `snoozed`, `dismissed` | `reopen` | `open` |
 | `open`, `snoozed` | `send_started` | `sending` |
 | `sending` | `send_succeeded` | `sent` |
 | `sending` | `send_failed` | `open` |
 
-`sent`、`dismissed`、`auto_done` で終わる。sync は `sending` のチケットに触れない。
+`sent` と `auto_done` で終わる。`dismissed` は画面の「未対応に戻す」で `open` に戻せる。`snoozed` の `reopen` はスヌーズの解除で、`snooze_until` を消す。sync は `sending` のチケットに触れない。
 
 ### 二重送信を防ぐ
 

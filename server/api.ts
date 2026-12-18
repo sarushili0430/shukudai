@@ -13,7 +13,7 @@ import {
 	type Db,
 	type SyncRun,
 } from "./db.ts";
-import { snoozeUntil, type TicketEvent } from "./domain/ticket.ts";
+import { MAX_TEXT_LENGTH, snoozeUntil, type TicketEvent } from "./domain/ticket.ts";
 import { parseTicketId, type TicketId } from "./domain/types.ts";
 import { performSend, startSend } from "./jobs/send.ts";
 import type { Syncer } from "./jobs/sync.ts";
@@ -50,8 +50,8 @@ export function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHeal
 	};
 }
 
-const sendBody = z.object({ text: z.string().max(10_000).refine((s) => s.trim().length > 0, "empty") });
-const draftBody = z.object({ draft: z.string().max(10_000) });
+const sendBody = z.object({ text: z.string().max(MAX_TEXT_LENGTH).refine((s) => s.trim().length > 0, "empty") });
+const draftBody = z.object({ draft: z.string().max(MAX_TEXT_LENGTH) });
 const snoozeBody = z.object({ preset: z.enum(["3h", "tomorrow_morning"]) });
 
 function ticketId(c: Context): TicketId | null {

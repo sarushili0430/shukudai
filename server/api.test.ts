@@ -48,6 +48,19 @@ describe("api", () => {
 		expect((await s.post(`/api/tickets/${s.ticket.id}/snooze`, { preset: "3h" })).status).toBe(409);
 	});
 
+	it("undoes a snooze and a dismiss", async () => {
+		const s = await setup();
+		const apply = async (path: string) => {
+			const res = await s.post(`/api/tickets/${s.ticket.id}/${path}`, path === "snooze" ? { preset: "3h" } : {});
+			expect(res.status).toBe(200);
+			return ((await res.json()) as { ticket: { status: string; snoozeUntil: number | null } }).ticket;
+		};
+		expect(await apply("snooze")).toMatchObject({ status: "snoozed" });
+		expect(await apply("reopen")).toMatchObject({ status: "open", snoozeUntil: null });
+		expect(await apply("dismiss")).toMatchObject({ status: "dismissed" });
+		expect(await apply("reopen")).toMatchObject({ status: "open" });
+	});
+
 	it("snoozes until tomorrow 9:00", async () => {
 		const s = await setup();
 		const res = await s.post(`/api/tickets/${s.ticket.id}/snooze`, { preset: "tomorrow_morning" });

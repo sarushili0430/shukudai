@@ -23,7 +23,7 @@ const TRANSITIONS: {
 	snooze: { from: ["open"], to: () => "snoozed" },
 	snooze_expired: { from: ["snoozed"], to: () => "open" },
 	dismiss: { from: ["open", "snoozed", "not_needed"], to: () => "dismissed" },
-	reopen: { from: ["not_needed"], to: () => "open" },
+	reopen: { from: ["not_needed", "snoozed", "dismissed"], to: () => "open" },
 	send_started: { from: ["open", "snoozed"], to: () => "sending" },
 	send_succeeded: { from: ["sending"], to: () => "sent" },
 	send_failed: { from: ["sending"], to: () => "open" },
@@ -68,6 +68,9 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 			return base;
 	}
 }
+
+// The server rejects a draft or a reply longer than this.
+export const MAX_TEXT_LENGTH = 10_000;
 
 export const DRAFT_EDITABLE: ReadonlySet<TicketStatus> = new Set(["open", "snoozed", "not_needed"]);
 
