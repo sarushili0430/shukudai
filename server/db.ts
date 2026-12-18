@@ -235,7 +235,9 @@ const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
 	sendMismatch: "send_mismatch",
 };
 
-export type ApplyResult = { ok: true; ticket: Ticket } | { ok: false; reason: "not_found" | "rejected" | "conflict" };
+export type ApplyResult =
+	| { ok: true; ticket: Ticket }
+	| { ok: false; reason: "not_found" | "rejected" | "conflict" | "claimed" };
 
 // Compare-and-set: the UPDATE only lands if the status is still the one the transition was computed from.
 export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number): ApplyResult {
@@ -243,6 +245,11 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 	if (!current) return { ok: false, reason: "not_found" };
 	const patch = transition(current.status, event);
 	if (!patch) return { ok: false, reason: "rejected" };
+	// One live ticket per conversation: a ticket coming back (reopen) yields to one that took its place.
+	if (!CLAIMS_CONVERSATION.includes(current.status) && CLAIMS_CONVERSATION.includes(patch.status)) {
+		const owner = existingTickets(db).claimed.get(conversationKey(current));
+		if (owner !== undefined && owner !== id) return { ok: false, reason: "claimed" };
+	}
 	const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as [keyof TicketPatch, unknown][];
 	const sets = entries.map(([k]) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
 	const values = entries.map(([, v]) => (typeof v === "boolean" ? Number(v) : v) as SQLInputValue);

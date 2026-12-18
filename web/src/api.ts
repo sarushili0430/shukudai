@@ -59,6 +59,7 @@ export const api = {
 export function errorText(err: unknown): string {
 	if (!(err instanceof ApiError)) return "予期しないエラーが起きました。";
 	if (err.status === null) return "サーバーに接続できません。";
+	if (err.code === "claimed") return "同じ会話に未対応のチケットがあります。そちらで返信してください。";
 	if (err.status === 409) return "ほかの操作で状態が変わりました。最新の状態を表示しています。";
 	return `サーバーでエラーが起きました（${err.status}）。`;
 }

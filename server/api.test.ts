@@ -48,6 +48,19 @@ describe("api", () => {
 		expect((await s.post(`/api/tickets/${s.ticket.id}/snooze`, { preset: "3h" })).status).toBe(409);
 	});
 
+	it("does not reopen a ticket whose conversation a newer ticket holds", async () => {
+		const s = await setup();
+		expect((await s.post(`/api/tickets/${s.ticket.id}/dismiss`)).status).toBe(200);
+		s.say({ text: "<@UME> やっぱりお願いします", minutesAgo: 5, threadTs: s.asked.ts });
+		await runSync(s.deps);
+		const live = s.all().filter((t) => t.id !== s.ticket.id && t.status !== "dismissed");
+		expect(live).toHaveLength(1);
+		const res = await s.post(`/api/tickets/${s.ticket.id}/reopen`);
+		expect(res.status).toBe(409);
+		expect(await res.json()).toEqual({ error: "claimed" });
+		expect(getTicket(s.db, s.ticket.id)!.status).toBe("dismissed");
+	});
+
 	it("undoes a snooze and a dismiss", async () => {
 		const s = await setup();
 		const apply = async (path: string) => {
