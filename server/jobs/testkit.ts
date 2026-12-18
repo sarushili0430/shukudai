@@ -51,7 +51,7 @@ export function harness(controls: Partial<FakeControls> = {}) {
 		db,
 		runner,
 		slack,
-		deps: { db, runner, now },
+		deps: { db, runner, now, syncTimeoutMs: 60 * MINUTE },
 		now,
 		advance: (ms: number) => {
 			clock += ms;

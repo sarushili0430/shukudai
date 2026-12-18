@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./api.ts";
 import { createRunner, loadConfig } from "./config.ts";
-import { failInterruptedRuns, openDb } from "./db.ts";
+import { openDb } from "./db.ts";
 import { reconcileSending } from "./jobs/send.ts";
 import { createSyncer } from "./jobs/sync.ts";
 
@@ -10,8 +10,7 @@ const db = openDb(config.dbPath);
 const runner = createRunner(config);
 const now = Date.now;
 
-failInterruptedRuns(db, now());
-const syncer = createSyncer({ db, runner, now });
+const syncer = createSyncer({ db, runner, now, syncTimeoutMs: config.syncTimeoutMs });
 
 const app = createApp({
 	db,
@@ -31,7 +30,13 @@ serve({ fetch: app.fetch, hostname: "127.0.0.1", port: config.port }, (info) => 
 function kick() {
 	syncer
 		.trigger()
-		?.then((out) => console.log(`sync run ${out.runId}: ${out.ok ? "ok" : "failed"}${out.error ? ` (${out.error})` : ""}`))
+		?.then((out) =>
+			console.log(
+				out.kind === "busy"
+					? `sync skipped: run ${out.heldBy.runId} (pid ${out.heldBy.pid}) is still in progress`
+					: `sync run ${out.runId}: ${out.ok ? "ok" : "failed"}${out.error ? ` (${out.error})` : ""}`,
+			),
+		)
 		.catch((err) => console.error("sync crashed", err));
 }
 

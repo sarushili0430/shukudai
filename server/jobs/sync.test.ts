@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { applyEvent, getRaw, RAW_RUNS_KEPT, recentRuns } from "../db.ts";
 import { OVERLAP_SEC } from "../domain/window.ts";
@@ -10,7 +11,7 @@ describe("sync", () => {
 		const h = harness();
 		h.say({ text: "<@UME> レビューお願いします", minutesAgo: 30, draftHint: { kind: "reply", summary: "レビュー依頼", draft: "見ます" } });
 		const out = await runSync(h.deps);
-		expect(out.ok).toBe(true);
+		expect(out).toMatchObject({ kind: "done", ok: true });
 		expect(h.all()).toMatchObject([{ status: "open", kind: "reply", summary: "レビュー依頼", draft: "見ます" }]);
 	});
 
@@ -71,7 +72,7 @@ describe("sync", () => {
 		h.advance(10 * MINUTE);
 		const out = await runSync(h.deps);
 
-		expect(out.ok).toBe(false);
+		expect(out).toMatchObject({ kind: "done", ok: false });
 		expect(recentRuns(h.db)[0]).toMatchObject({ status: "failed", error: expect.stringContaining("unreachable") });
 		expect(h.all()).toEqual(before);
 
@@ -131,7 +132,7 @@ describe("sync", () => {
 		const h = harness({ failThreads: true });
 		h.say({ text: "<@UME> 確認ください", minutesAgo: 5 });
 		const out = await runSync(h.deps);
-		expect(out.ok).toBe(false);
+		expect(out).toMatchObject({ kind: "done", ok: false });
 		expect(h.all()).toEqual([]);
 
 		h.runner.controls.failThreads = false;
@@ -209,5 +210,54 @@ describe("sync", () => {
 		expect(syncer.trigger()).toBeNull();
 		await first;
 		expect(syncer.trigger()).not.toBeNull();
+	});
+});
+
+describe("sync lock across processes", () => {
+	// A sync_runs row as another process would leave it.
+	const otherRun = (h: ReturnType<typeof harness>, pid: number, startedAt = h.now()) =>
+		Number(
+			h.db
+				.prepare("INSERT INTO sync_runs (started_at, status, searched_after, pid) VALUES (?, 'running', 0, ?)")
+				.run(startedAt, pid).lastInsertRowid,
+		);
+	// The pid of a process that has already exited.
+	const deadPid = () => spawnSync("true").pid!;
+
+	it("refuses to start while another live process has a sync in progress, in sync:once and the scheduler", async () => {
+		const h = harness();
+		const held = otherRun(h, process.pid);
+		expect(await runSync(h.deps)).toMatchObject({ kind: "busy", heldBy: { runId: held } });
+		expect(h.runner.calls.collect).toBe(0);
+		expect(recentRuns(h.db)).toHaveLength(1);
+		expect(createSyncer(h.deps).running()).toBe(true);
+	});
+
+	it("takes over from a run whose process died, and marks that run interrupted", async () => {
+		const h = harness();
+		const dead = otherRun(h, deadPid());
+		expect(await runSync(h.deps)).toMatchObject({ kind: "done", ok: true });
+		expect(recentRuns(h.db).find((r) => r.id === dead)).toMatchObject({ status: "failed", error: "interrupted" });
+	});
+
+	it("takes over from a live process's run once it is older than the timeout", async () => {
+		const h = harness();
+		otherRun(h, process.pid, h.now() - h.deps.syncTimeoutMs - 1);
+		expect(await runSync(h.deps)).toMatchObject({ kind: "done", ok: true });
+	});
+
+	it("holds the lock through the draft phase, after collect already marked the run ok", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 依頼です", minutesAgo: 5 });
+		let during: unknown;
+		const draft = h.runner.draft.bind(h.runner);
+		h.runner.draft = async (input) => {
+			h.runner.draft = draft;
+			during = await runSync(h.deps);
+			return draft(input);
+		};
+		await runSync(h.deps);
+		expect(during).toMatchObject({ kind: "busy" });
+		expect(createSyncer(h.deps).running()).toBe(false);
 	});
 });

@@ -19,6 +19,8 @@ const envSchema = z.object({
 	SHUKUDAI_INTERVAL_MIN: z.coerce.number().positive().default(10),
 	SHUKUDAI_CLAUDE_BIN: z.string().default(join(homedir(), ".local", "bin", "claude")),
 	SHUKUDAI_CLAUDE_TIMEOUT_MIN: z.coerce.number().positive().default(10),
+	// How long an unfinished sync run blocks the next one while its process still lives.
+	SHUKUDAI_SYNC_TIMEOUT_MIN: z.coerce.number().positive().default(60),
 	SHUKUDAI_FAKE_FAIL_COLLECT_AFTER: z.coerce.number().int().min(0).optional(),
 });
 
@@ -31,6 +33,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 		// The fake never shares a database with real tickets.
 		dbPath: e.SHUKUDAI_DB ?? (fake ? ":memory:" : join(e.SHUKUDAI_HOME, "shukudai.db")),
 		intervalMs: e.SHUKUDAI_INTERVAL_MIN * 60_000,
+		syncTimeoutMs: e.SHUKUDAI_SYNC_TIMEOUT_MIN * 60_000,
 		staticRoot: join(REPO, "web", "dist"),
 		claude: {
 			bin: e.SHUKUDAI_CLAUDE_BIN,

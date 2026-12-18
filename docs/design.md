@@ -15,7 +15,7 @@
 
 ```
 launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
-           ├─ scheduler   10 分おきに sync を 1 本だけ実行（実行中なら飛ばす）
+           ├─ scheduler   10 分おきに sync を 1 本だけ実行（どのプロセスでも実行中なら飛ばす）
            ├─ Hono API    チケットの取得・操作・送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
@@ -138,6 +138,15 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 6. 候補があるときだけ threads を実行し、候補の会話を 1 回ずつ読む。失敗したら、3 と同じく失敗を記録して終える。
 7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。
 8. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
+
+## sync を重ねない
+
+サーバーの scheduler と `npm run sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
+
+- sync は `finished_at` が入るまで実行中とみなす。`status` は collect が終わった時点で `ok` になるが、その後の draft もまだ同じ sync の中にある。
+- 実行中の行に、その sync を動かしているプロセスの `pid` を入れる。行が鍵を持つのは、そのプロセスが生きていて、`SHUKUDAI_SYNC_TIMEOUT_MIN`（既定 60 分）より新しいときだけ。プロセスが落ちて残った行は鍵を持たないので、次の sync がすぐ引き継ぎ、その行を `interrupted` で閉じる。
+- 鍵の確認と行の追加は 1 つの書き込みトランザクション（`BEGIN IMMEDIATE`）で行う。2 つのプロセスが同時に確認しても、行を足せるのは片方だけ。
+- `sync:once` は鍵を取れなければ、実行中の run を表示して終了コード 2 で終わる。scheduler はその回を飛ばす。
 
 ## 観測
 

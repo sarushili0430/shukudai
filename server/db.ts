@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 	collect_duration_ms INTEGER,
 	draft_cost_usd REAL,
 	draft_duration_ms INTEGER,
-	breakdown_json TEXT
+	breakdown_json TEXT,
+	pid INTEGER
 );
 
 -- The parsed claude output behind a run, for explaining it later. Holds message text, so only the latest few stay.
@@ -84,7 +85,10 @@ CREATE TABLE IF NOT EXISTS sync_run_raw (
 `;
 
 // Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it was.
-const ADDED_COLUMNS = [["sync_runs", "breakdown_json", "TEXT"]] as const;
+const ADDED_COLUMNS = [
+	["sync_runs", "breakdown_json", "TEXT"],
+	["sync_runs", "pid", "INTEGER"],
+] as const;
 
 function addMissingColumns(db: Db): void {
 	for (const [table, column, type] of ADDED_COLUMNS) {
@@ -283,6 +287,7 @@ export type SyncRun = {
 	draftCostUsd: number | null;
 	draftDurationMs: number | null;
 	breakdown: Breakdown | null;
+	pid: number | null;
 };
 
 function rowToRun(r: Row): SyncRun {
@@ -304,14 +309,60 @@ function rowToRun(r: Row): SyncRun {
 		draftCostUsd: numOrNull(r.draft_cost_usd!),
 		draftDurationMs: numOrNull(r.draft_duration_ms!),
 		breakdown: r.breakdown_json === null ? null : (JSON.parse(str(r.breakdown_json!)) as Breakdown),
+		pid: numOrNull(r.pid!),
 	};
 }
 
-export function startSyncRun(db: Db, now: number, window: SearchWindow, snoozesExpired: number): number {
-	const res = db
-		.prepare("INSERT INTO sync_runs (started_at, status, searched_after, snoozes_expired) VALUES (?, 'running', ?, ?)")
-		.run(now, window.afterSec, snoozesExpired);
-	return Number(res.lastInsertRowid);
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return (err as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+// A sync is in progress until finished_at is set; status turns ok before the draft phase ends. An unfinished
+// run holds the lock while its process lives and it is younger than staleMs. A crash leaves a row that fails
+// either test, so the next sync takes over at once.
+const holdsLock = (r: SyncRun, now: number, staleMs: number) =>
+	r.finishedAt === null && r.pid !== null && now - r.startedAt < staleMs && pidAlive(r.pid);
+
+const unfinishedRuns = (db: Db) =>
+	(db.prepare("SELECT * FROM sync_runs WHERE finished_at IS NULL").all() as Row[]).map(rowToRun);
+
+export const syncLockHolder = (db: Db, now: number, staleMs: number): SyncRun | null =>
+	unfinishedRuns(db).find((r) => holdsLock(r, now, staleMs)) ?? null;
+
+export type SyncStart = { runId: number; window: SearchWindow } | { heldBy: SyncRun };
+
+// Check and insert in one write transaction, so two processes cannot both start a run.
+export function startSyncRun(
+	db: Db,
+	now: number,
+	staleMs: number,
+	windowFrom: (lastSearchedUntil: number | null) => SearchWindow,
+): SyncStart {
+	return tx(db, () => {
+		const unfinished = unfinishedRuns(db);
+		const holder = unfinished.find((r) => holdsLock(r, now, staleMs));
+		if (holder) return { heldBy: holder };
+		for (const r of unfinished) {
+			db.prepare(
+				`UPDATE sync_runs SET finished_at = ?, status = CASE status WHEN 'running' THEN 'failed' ELSE status END,
+					error = coalesce(error, 'interrupted') WHERE id = ?`,
+			).run(now, r.id);
+		}
+		const window = windowFrom(lastSearchedUntil(db));
+		const res = db
+			.prepare("INSERT INTO sync_runs (started_at, status, searched_after, pid) VALUES (?, 'running', ?, ?)")
+			.run(now, window.afterSec, process.pid);
+		return { runId: Number(res.lastInsertRowid), window };
+	});
+}
+
+export function recordSnoozesExpired(db: Db, runId: number, n: number): void {
+	db.prepare("UPDATE sync_runs SET snoozes_expired = ? WHERE id = ?").run(n, runId);
 }
 
 export function recordCollectFailure(db: Db, runId: number, now: number, error: string, cost: number, ms: number): void {
@@ -393,11 +444,4 @@ export function recentRuns(db: Db, limit = 20): SyncRun[] {
 
 export function failRun(db: Db, runId: number, now: number, error: string): void {
 	db.prepare("UPDATE sync_runs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?").run(now, error, runId);
-}
-
-// A run left 'running' by a crash can never finish; mark it so the header does not show it as in progress.
-export function failInterruptedRuns(db: Db, now: number): void {
-	db.prepare("UPDATE sync_runs SET status = 'failed', finished_at = ?, error = 'interrupted' WHERE status = 'running'").run(
-		now,
-	);
 }
