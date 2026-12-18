@@ -1,0 +1,138 @@
+import { describe, expect, it } from "vitest";
+import { applyEvent, recentRuns } from "../db.ts";
+import { OVERLAP_SEC } from "../domain/window.ts";
+import { startSend } from "./send.ts";
+import { createSyncer, runSync } from "./sync.ts";
+import { DM_ALICE, MINUTE, harness } from "./testkit.ts";
+
+describe("sync", () => {
+	it("turns an unreplied mention into an open ticket with a draft", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> レビューお願いします", minutesAgo: 30, draftHint: { kind: "reply", summary: "レビュー依頼", draft: "見ます" } });
+		const out = await runSync(h.deps);
+		expect(out.ok).toBe(true);
+		expect(h.all()).toMatchObject([{ status: "open", kind: "reply", summary: "レビュー依頼", draft: "見ます" }]);
+	});
+
+	it("skips mentions I already answered and messages that do not address me", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 質問です", minutesAgo: 30 });
+		h.reply({ channelId: asked.channelId, threadTs: asked.ts });
+		h.say({ text: "雑談", minutesAgo: 20, mentionsMe: false });
+		await runSync(h.deps);
+		expect(h.all()).toEqual([]);
+	});
+
+	it("files a kind=none ticket under not_needed", async () => {
+		const h = harness();
+		h.say({ text: "<!channel> お知らせ", minutesAgo: 30, draftHint: { kind: "none", summary: "お知らせ", draft: "" } });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "not_needed", kind: "none" }]);
+	});
+
+	it("dedupes a message seen by two overlapping windows", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 5分前の依頼", minutesAgo: 5 });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "<@UME> 別件", minutesAgo: 1 });
+		await runSync(h.deps);
+
+		const [second, first] = recentRuns(h.db);
+		expect(second!.searchedAfter).toBe(first!.searchedUntil! - OVERLAP_SEC);
+		expect(second!.itemsFound).toBe(2);
+		expect(h.all().map((t) => t.context[0]?.text)).toEqual(["<@UME> 5分前の依頼", "<@UME> 別件"]);
+	});
+
+	it("never resurrects a dismissed or sent ticket", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> A", minutesAgo: 3 });
+		h.say({ text: "<@UME> B", minutesAgo: 2, channelId: DM_ALICE });
+		await runSync(h.deps);
+		const [a, b] = h.all();
+		applyEvent(h.db, a!.id, { type: "dismiss" }, h.now());
+		startSend(h.db, b!.id, "了解です", h.now());
+		applyEvent(h.db, b!.id, { type: "send_succeeded", sentTs: b!.triggerTs, sentText: "了解です", mismatch: false }, h.now());
+
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all().map((t) => t.status)).toEqual(["dismissed", "sent"]);
+	});
+
+	it("on ok:false records a failed run and leaves tickets untouched", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 確認ください", minutesAgo: 5 });
+		await runSync(h.deps);
+		const before = h.all();
+
+		h.runner.controls.failCollect = true;
+		h.reply({ channelId: asked.channelId, threadTs: asked.ts });
+		h.say({ text: "<@UME> 新しい依頼", minutesAgo: 1 });
+		h.advance(10 * MINUTE);
+		const out = await runSync(h.deps);
+
+		expect(out.ok).toBe(false);
+		expect(recentRuns(h.db)[0]).toMatchObject({ status: "failed", error: expect.stringContaining("unreachable") });
+		expect(h.all()).toEqual(before);
+
+		// The next good run searches from the last successful window, so nothing is lost.
+		h.runner.controls.failCollect = false;
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		const [latest, , firstOk] = recentRuns(h.db);
+		expect(latest!.searchedAfter).toBe(firstOk!.searchedUntil! - OVERLAP_SEC);
+		expect(h.all().map((t) => t.status)).toEqual(["auto_done", "open"]);
+	});
+
+	it("marks a ticket auto_done when I reply in Slack, and pulls in newer messages", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> どうですか", minutesAgo: 5, channelId: DM_ALICE });
+		await runSync(h.deps);
+		h.say({ text: "追加の質問です", minutesAgo: 0, channelId: DM_ALICE, mentionsMe: false });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open" }]);
+		expect(h.all()[0]!.context.map((m) => m.text)).toEqual(["<@UME> どうですか", "追加の質問です"]);
+
+		h.reply({ channelId: asked.channelId, threadTs: null });
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "auto_done" }]);
+		expect(recentRuns(h.db)[0]!.autoDone).toBe(1);
+	});
+
+	it("reopens a snoozed ticket once its time passes, even when collect fails", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 後で", minutesAgo: 5 });
+		await runSync(h.deps);
+		const [t] = h.all();
+		applyEvent(h.db, t!.id, { type: "snooze", until: h.now() + 60 * MINUTE }, h.now());
+
+		h.advance(30 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "snoozed" }]);
+
+		h.runner.controls.failCollect = true;
+		h.advance(31 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open", snoozeUntil: null }]);
+	});
+
+	it("does not touch a ticket that is being sent", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 送ってください", minutesAgo: 5 });
+		await runSync(h.deps);
+		startSend(h.db, h.all()[0]!.id, "送ります", h.now());
+		h.reply({ channelId: asked.channelId, threadTs: asked.ts });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "sending" }]);
+	});
+
+	it("runs one sync at a time", async () => {
+		const h = harness();
+		const syncer = createSyncer(h.deps);
+		const first = syncer.trigger();
+		expect(syncer.trigger()).toBeNull();
+		await first;
+		expect(syncer.trigger()).not.toBeNull();
+	});
+});
