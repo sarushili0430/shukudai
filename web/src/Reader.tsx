@@ -296,8 +296,8 @@ function Verdict(props: Props) {
 	return (
 		<div className="verdict">
 			<p>
-				<strong>返信不要に分類しました。</strong>
-				返信するときは未対応に戻すと、ここで返信を書けます。
+				<strong>不要に分類しました。</strong>
+				AIが返信は要らないと判断しました。返信するときは未対応に戻すと、ここで書けます。
 			</p>
 			{props.error && <p className="error">{props.error}</p>}
 			<div className="draft-actions">

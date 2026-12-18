@@ -641,7 +641,7 @@ function TicketList(props: {
 
 const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
 	snoozed: "スヌーズ中の宿題はありません。",
-	not_needed: "返信不要に分類された宿題はありません。",
+	not_needed: "不要に分類された宿題はありません。",
 	done: "完了した宿題はまだありません。",
 };
 

@@ -14,7 +14,7 @@ export type Tab = "todo" | "snoozed" | "not_needed" | "done";
 export const TABS: readonly { id: Tab; label: string }[] = [
 	{ id: "todo", label: "未対応" },
 	{ id: "snoozed", label: "スヌーズ中" },
-	{ id: "not_needed", label: "返信不要" },
+	{ id: "not_needed", label: "不要に分類" },
 	{ id: "done", label: "完了" },
 ];
 
