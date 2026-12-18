@@ -23,6 +23,11 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 
 本物の Slack に触れずに画面を試すときは、`SHUKUDAI_CLAUDE=fake pnpm start` を実行します。テスト用の架空のチケットが表示されます。
 
+## 開発と更新
+
+- `pnpm lint` は [fallow](https://fallow.tools/docs/) で、未使用のコード、重複、feature 間の import のルール（`.fallowrc.json`）を確かめます。CI は PR と main への push のたびに lint、typecheck、test、build を実行します。
+- 常駐中のサーバーを main の最新に更新するときは、`scripts/install-launchd.sh` を実行したチェックアウトで `scripts/deploy.sh` を実行します。その commit の CI が通っていないときは何もしません。
+
 ## 設定
 
 | 環境変数 | 既定値 | 内容 |
