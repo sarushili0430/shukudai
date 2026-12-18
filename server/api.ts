@@ -2,7 +2,17 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { ClaudeRunner } from "./claude/runner.ts";
-import { applyEvent, getTicket, listTickets, recentRuns, updateDraft, type ApplyResult, type Db, type SyncRun } from "./db.ts";
+import {
+	applyEvent,
+	getTicket,
+	listTickets,
+	myUserId,
+	recentRuns,
+	updateDraft,
+	type ApplyResult,
+	type Db,
+	type SyncRun,
+} from "./db.ts";
 import { snoozeUntil, type TicketEvent } from "./domain/ticket.ts";
 import { parseTicketId, type TicketId } from "./domain/types.ts";
 import { performSend, startSend } from "./jobs/send.ts";
@@ -82,7 +92,12 @@ export function createApp(deps: AppDeps) {
 	app.get("/api/tickets", (c) => c.json({ tickets: listTickets(db) }));
 
 	app.get("/api/status", (c) =>
-		c.json({ ...syncHealth(recentRuns(db), syncer.running()), mode: deps.mode, intervalMs: deps.intervalMs }),
+		c.json({
+			...syncHealth(recentRuns(db), syncer.running()),
+			myUserId: myUserId(db),
+			mode: deps.mode,
+			intervalMs: deps.intervalMs,
+		}),
 	);
 
 	app.post("/api/sync", (c) => {
