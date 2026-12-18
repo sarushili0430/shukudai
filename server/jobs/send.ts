@@ -1,7 +1,34 @@
-import type { ClaudeRunner } from "../claude/runner.ts";
+import type { ClaudeRunner, PostTarget } from "../claude/runner.ts";
+import type { CheckResult, PostResult } from "../claude/schemas.ts";
 import { applyEvent, getTicket, myUserId, ticketsWithStatus, type ApplyResult, type Db } from "../db.ts";
-import { afterCheck, afterPost, replyTarget } from "../domain/ticket.ts";
-import type { TicketId } from "../domain/types.ts";
+import { replyTarget, type TicketEvent, type TicketId } from "../features/tickets/ticket.ts";
+import { compareTs, type SlackTs, type UserId } from "../slack.ts";
+
+const normalize = (s: string) => s.normalize("NFKC").replace(/\s+/g, " ").trim();
+
+export const sameText = (a: string, b: string) => normalize(a) === normalize(b);
+
+const sameThread = (a: SlackTs | null, b: SlackTs | null) => (a === null || b === null ? a === b : compareTs(a, b) === 0);
+
+// After the read-only check: the text is already in Slack (a retry after a crash), it still needs a post, or the check failed.
+export function afterCheck(check: CheckResult, me: UserId, triggerTs: SlackTs, text: string): TicketEvent | { type: "post" } {
+	if (!check.ok) return { type: "send_failed", error: `check failed: ${check.error}` };
+	const earlier = check.myMessages.find((m) => m.userId === me && compareTs(m.ts, triggerTs) > 0 && sameText(m.text, text));
+	if (earlier) return { type: "send_succeeded", sentTs: earlier.ts, sentText: earlier.text, mismatch: false };
+	return { type: "post" };
+}
+
+// A post that landed in another channel or thread, or with other text, is still sent but flagged for the user.
+export function afterPost(post: PostResult, target: PostTarget): TicketEvent {
+	if (!post.ok) return { type: "send_failed", error: post.error };
+	const misplaced = post.channelId !== target.channelId || !sameThread(post.threadTs, target.threadTs);
+	return {
+		type: "send_succeeded",
+		sentTs: post.ts,
+		sentText: post.postedText,
+		mismatch: misplaced || !sameText(post.postedText, target.text),
+	};
+}
 
 // The compare-and-set to sending is the double-send guard: only the caller that wins it may send.
 export const startSend = (db: Db, id: TicketId, text: string, now: number): ApplyResult =>

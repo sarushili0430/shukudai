@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { canApply } from "../../server/domain/ticket.ts";
-import type { TicketId } from "../../server/domain/types.ts";
+import { canApply, type TicketId } from "../../server/features/tickets/ticket.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
 import { Hanamaru, IconAlert, IconClock, IconSync } from "./icons.tsx";
 import {

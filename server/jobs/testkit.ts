@@ -1,6 +1,7 @@
 import { createFakeRunner, type FakeControls, type FakeMessage, type FakeSlack } from "../claude/fake.ts";
 import { openDb, ticketsWithStatus } from "../db.ts";
-import { parseChannelId, parseSlackTs, parseUserId, type SlackTs, type Ticket } from "../domain/types.ts";
+import type { Ticket } from "../features/tickets/ticket.ts";
+import { parseChannelId, parseSlackTs, parseUserId, type SlackTs } from "../slack.ts";
 
 export const ME = parseUserId("UME");
 export const ALICE = parseUserId("UALICE");

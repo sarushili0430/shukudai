@@ -1,5 +1,5 @@
 // Demo workspace for SHUKUDAI_CLAUDE=fake. Timestamps are relative to startup so elapsed times look real.
-import { parseChannelId, parseSlackTs, parseUserId, type UserId } from "../domain/types.ts";
+import { parseChannelId, parseSlackTs, parseUserId, type UserId } from "../slack.ts";
 import type { FakeMessage, FakeSlack } from "./fake.ts";
 
 const ME = parseUserId("U0FAKEUSER1");

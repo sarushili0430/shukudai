@@ -1,5 +1,47 @@
-import { compareTs } from "./types.ts";
-import type { ChannelId, CheckResult, PostResult, SlackTs, Ticket, TicketKind, TicketStatus, UserId } from "./types.ts";
+import { brandChecked, type Brand, type ChannelId, type ChannelKind, type SlackMessage, type SlackTs, type UserId } from "../../slack.ts";
+
+export type TicketId = Brand<string, "TicketId">;
+export const parseTicketId = (raw: string) => brandChecked<TicketId>(/^[0-9a-f-]{36}$/, "ticket id", raw);
+
+export const TICKET_KINDS = ["reply", "action", "none"] as const;
+export type TicketKind = (typeof TICKET_KINDS)[number];
+
+export const TICKET_STATUSES = [
+	"drafting",
+	"open",
+	"snoozed",
+	"not_needed",
+	"sending",
+	"sent",
+	"dismissed",
+	"auto_done",
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+export type Ticket = {
+	id: TicketId;
+	channelId: ChannelId;
+	channelName: string;
+	channelKind: ChannelKind;
+	triggerTs: SlackTs;
+	threadTs: SlackTs | null;
+	permalink: string;
+	authorId: UserId;
+	authorName: string;
+	receivedAt: number;
+	context: SlackMessage[];
+	kind: TicketKind | null;
+	summary: string | null;
+	draft: string | null;
+	status: TicketStatus;
+	snoozeUntil: number | null;
+	sentText: string | null;
+	sentTs: SlackTs | null;
+	sendMismatch: boolean;
+	lastError: string | null;
+	createdAt: number;
+	updatedAt: number;
+};
 
 export type TicketEvent =
 	| { type: "drafted"; kind: TicketKind; summary: string; draft: string }
@@ -105,31 +147,3 @@ export function snoozeUntil(preset: SnoozePreset, now: number): number {
 	return d.getTime();
 }
 
-const normalize = (s: string) => s.normalize("NFKC").replace(/\s+/g, " ").trim();
-
-export const sameText = (a: string, b: string) => normalize(a) === normalize(b);
-
-// The post run's whole input. Nothing read from Slack goes in it.
-export type PostTarget = { channelId: ChannelId; threadTs: SlackTs | null; text: string };
-
-const sameThread = (a: SlackTs | null, b: SlackTs | null) => (a === null || b === null ? a === b : compareTs(a, b) === 0);
-
-// After the read-only check: the text is already in Slack (a retry after a crash), it still needs a post, or the check failed.
-export function afterCheck(check: CheckResult, me: UserId, triggerTs: SlackTs, text: string): TicketEvent | { type: "post" } {
-	if (!check.ok) return { type: "send_failed", error: `check failed: ${check.error}` };
-	const earlier = check.myMessages.find((m) => m.userId === me && compareTs(m.ts, triggerTs) > 0 && sameText(m.text, text));
-	if (earlier) return { type: "send_succeeded", sentTs: earlier.ts, sentText: earlier.text, mismatch: false };
-	return { type: "post" };
-}
-
-// A post that landed in another channel or thread, or with other text, is still sent but flagged for the user.
-export function afterPost(post: PostResult, target: PostTarget): TicketEvent {
-	if (!post.ok) return { type: "send_failed", error: post.error };
-	const misplaced = post.channelId !== target.channelId || !sameThread(post.threadTs, target.threadTs);
-	return {
-		type: "send_succeeded",
-		sentTs: post.ts,
-		sentText: post.postedText,
-		mismatch: misplaced || !sameText(post.postedText, target.text),
-	};
-}

@@ -1,5 +1,5 @@
 import type { SyncHealth } from "../../server/api.ts";
-import type { Ticket, TicketId } from "../../server/domain/types.ts";
+import type { Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
 
 export type { Ticket };
 export type Status = SyncHealth & { myUserId: string | null; mode: "real" | "fake"; intervalMs: number };

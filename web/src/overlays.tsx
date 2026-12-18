@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { snoozeUntil } from "../../server/domain/ticket.ts";
+import { snoozeUntil } from "../../server/features/tickets/ticket.ts";
 import type { SnoozePreset, Ticket } from "./api.ts";
 import { IconCheck, IconAlert, IconClock, IconClose } from "./icons.tsx";
 import { SHORTCUTS, type Shortcut } from "./keys.ts";

@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { conversationKey, ticketKey } from "./ticket.ts";
-import {
-	parseChannelId,
-	parseSlackTs,
-	parseTicketId,
-	parseUserId,
-	type ChannelKind,
-	type ConversationRead,
-	type MyMessage,
-	type SearchHit,
-	type SlackMessage,
-} from "./types.ts";
+import type { ConversationRead, MyMessage, SearchHit } from "../claude/schemas.ts";
+import { conversationKey, parseTicketId, ticketKey } from "../features/tickets/ticket.ts";
+import { parseChannelId, parseSlackTs, parseUserId, type ChannelKind, type SlackMessage } from "../slack.ts";
 import {
 	answeredTickets,
 	answers,

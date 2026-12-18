@@ -1,12 +1,5 @@
-import { MAX_TEXT_LENGTH, canApply } from "../../server/domain/ticket.ts";
-import {
-	compareTs,
-	type SlackMessage,
-	type Ticket,
-	type TicketId,
-	type TicketKind,
-	type TicketStatus,
-} from "../../server/domain/types.ts";
+import { MAX_TEXT_LENGTH, canApply, type Ticket, type TicketId, type TicketKind, type TicketStatus } from "../../server/features/tickets/ticket.ts";
+import { compareTs, type SlackMessage } from "../../server/slack.ts";
 import type { Status } from "./api.ts";
 
 export type Tab = "todo" | "snoozed" | "not_needed" | "done";

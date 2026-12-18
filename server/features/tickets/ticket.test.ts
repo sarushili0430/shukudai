@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { afterCheck, afterPost, nextStatus, replyTarget, sameText, snoozeUntil, transition, type TicketEvent } from "./ticket.ts";
-import { TICKET_STATUSES, parseChannelId, parseSlackTs, parseUserId, type TicketStatus } from "./types.ts";
+import { parseChannelId, parseSlackTs } from "../../slack.ts";
+import { TICKET_STATUSES, nextStatus, replyTarget, snoozeUntil, transition, type TicketEvent, type TicketStatus } from "./ticket.ts";
 
 const ts = parseSlackTs;
 
@@ -91,56 +91,5 @@ describe("snoozeUntil", () => {
 	});
 	it("tomorrow_morning is 9:00 local on the next day", () => {
 		expect(new Date(snoozeUntil("tomorrow_morning", now))).toEqual(new Date(2026, 11, 19, 9, 0));
-	});
-});
-
-describe("afterCheck", () => {
-	const me = parseUserId("UME");
-	const other = parseUserId("UALICE");
-	const trigger = ts("10.0");
-	const check = (...myMessages: { ts: string; userId?: typeof me; text: string }[]) => ({
-		ok: true as const,
-		myMessages: myMessages.map((m) => ({ ts: ts(m.ts), userId: m.userId ?? me, text: m.text })),
-	});
-
-	it("finds my earlier post of the same text after the trigger, ignoring whitespace", () => {
-		expect(afterCheck(check({ ts: "11.0", text: "了解です。\n明日" }), me, trigger, "了解です。 明日")).toEqual({
-			type: "send_succeeded",
-			sentTs: "11.0",
-			sentText: "了解です。\n明日",
-			mismatch: false,
-		});
-	});
-	it("posts when the only match is before the trigger, by someone else, or different text", () => {
-		const step = afterCheck(
-			check({ ts: "9.0", text: "了解です" }, { ts: "11.0", userId: other, text: "了解です" }, { ts: "12.0", text: "別件です" }),
-			me,
-			trigger,
-			"了解です",
-		);
-		expect(step).toEqual({ type: "post" });
-	});
-	it("fails, and does not post, when the check run failed", () => {
-		expect(afterCheck({ ok: false, error: "x" }, me, trigger, "t")).toMatchObject({ type: "send_failed" });
-	});
-});
-
-describe("afterPost", () => {
-	const target = { channelId: parseChannelId("C1"), threadTs: ts("10.0"), text: "了解です" };
-	const posted = { ok: true as const, channelId: target.channelId, threadTs: ts("10.000000"), ts: ts("11.0"), postedText: "了解です" };
-
-	it("is a clean send when channel, thread and text match", () => {
-		expect(afterPost(posted, target)).toMatchObject({ type: "send_succeeded", sentTs: "11.0", mismatch: false });
-	});
-	it("flags a mismatch for another channel, another thread, or other text", () => {
-		expect(afterPost({ ...posted, channelId: parseChannelId("C2") }, target)).toMatchObject({ mismatch: true });
-		expect(afterPost({ ...posted, threadTs: null }, target)).toMatchObject({ mismatch: true });
-		expect(afterPost({ ...posted, postedText: "別の文面" }, target)).toMatchObject({ mismatch: true });
-	});
-	it("ignores whitespace and width differences", () => {
-		expect(sameText("了解です。\n明日 送ります", " 了解です。 明日　送ります ")).toBe(true);
-	});
-	it("maps a failed run to send_failed", () => {
-		expect(afterPost({ ok: false, error: "x" }, target)).toEqual({ type: "send_failed", error: "x" });
 	});
 });

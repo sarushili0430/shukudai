@@ -2,21 +2,8 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type {
-	ChannelId,
-	ChannelKind,
-	CheckResult,
-	CollectResult,
-	ConversationRequest,
-	DraftResult,
-	PostResult,
-	SlackMessage,
-	SlackTs,
-	ThreadsResult,
-	TicketId,
-	UserId,
-} from "../domain/types.ts";
-import type { PostTarget } from "../domain/ticket.ts";
+import type { TicketId } from "../features/tickets/ticket.ts";
+import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 import {
 	CHECK_JSON_SCHEMA,
 	COLLECT_JSON_SCHEMA,
@@ -28,6 +15,12 @@ import {
 	parseDraft,
 	parsePost,
 	parseThreads,
+	type CheckResult,
+	type CollectResult,
+	type ConversationRequest,
+	type DraftResult,
+	type PostResult,
+	type ThreadsResult,
 } from "./schemas.ts";
 
 export type CollectInput = { afterSec: number; beforeSec: number };
@@ -44,6 +37,9 @@ export type DraftTicket = {
 export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
 
 export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
+
+// The post run's whole input. Nothing read from Slack goes in it.
+export type PostTarget = { channelId: ChannelId; threadTs: SlackTs | null; text: string };
 
 // Token counts from the result event, kept to explain what a run cost.
 export type Usage = { cacheWrite: number; cacheRead: number; input: number; output: number; turns: number };

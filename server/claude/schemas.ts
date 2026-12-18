@@ -1,22 +1,59 @@
-// Wire schemas for claude -p structured output. Each is a flat object (no top-level union) so it
-// works as a tool input schema; the parse functions turn it into the domain unions.
+// Wire schemas for claude -p structured output, and the results they parse into. Each schema is a flat
+// object (no top-level union) so it works as a tool input schema; the parse functions turn it into the result unions.
 import { z } from "zod";
+import { TICKET_KINDS, parseTicketId, type TicketId, type TicketKind } from "../features/tickets/ticket.ts";
 import {
 	CHANNEL_KINDS,
 	SLACK_ID_PATTERN,
 	SLACK_TS_PATTERN,
-	TICKET_KINDS,
 	parseChannelId,
 	parseSlackTs,
-	parseTicketId,
 	parseUserId,
-	type CheckResult,
-	type CollectResult,
-	type DraftResult,
-	type PostResult,
+	type ChannelId,
+	type ChannelKind,
 	type SlackMessage,
-	type ThreadsResult,
-} from "../domain/types.ts";
+	type SlackTs,
+	type UserId,
+} from "../slack.ts";
+
+// One search result: a message that mentions me, or any message in one of my DMs or group DMs.
+export type SearchHit = {
+	channelId: ChannelId;
+	channelName: string;
+	channelKind: ChannelKind;
+	ts: SlackTs;
+	threadTs: SlackTs | null;
+	permalink: string;
+	userId: UserId;
+	userName: string;
+	text: string;
+	isBot: boolean;
+};
+
+// One of my own messages, from the from:<@me> search. Enough to tell which conversations I answered.
+export type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
+
+export type CollectResult =
+	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
+	| { ok: false; error: string };
+
+// A conversation to read: a thread when threadTs is set, else a DM or group DM from `oldest` on.
+export type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
+export type ConversationRead = { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] };
+export type ThreadsResult = { ok: true; conversations: ConversationRead[] } | { ok: false; error: string };
+
+export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string };
+export type DraftResult = { ok: true; drafts: DraftOutput[] } | { ok: false; error: string };
+
+// What the read-only check run found: my messages after the trigger in the reply conversation.
+export type CheckResult =
+	| { ok: true; myMessages: { ts: SlackTs; userId: UserId; text: string }[] }
+	| { ok: false; error: string };
+
+// Where the write-only post run says Slack put the message.
+export type PostResult =
+	| { ok: true; channelId: ChannelId; threadTs: SlackTs | null; ts: SlackTs; postedText: string }
+	| { ok: false; error: string };
 
 const slackTs = z.string().regex(new RegExp(SLACK_TS_PATTERN)).describe("Slack message ts, e.g. 1734480000.123456");
 const slackId = z.string().regex(new RegExp(SLACK_ID_PATTERN));

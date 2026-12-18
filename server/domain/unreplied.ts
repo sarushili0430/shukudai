@@ -1,18 +1,15 @@
-import { conversationKey, replyTarget, ticketKey } from "./ticket.ts";
-import { CHANNEL_KINDS, compareTs, parseSlackTs } from "./types.ts";
-import type {
-	ChannelKind,
-	CollectedItem,
-	ConversationRead,
-	ConversationRequest,
-	MyMessage,
-	SearchHit,
-	SlackMessage,
-	SlackTs,
-	Ticket,
-	TicketId,
-	UserId,
-} from "./types.ts";
+import type { ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../claude/schemas.ts";
+import { conversationKey, replyTarget, ticketKey, type Ticket, type TicketId } from "../features/tickets/ticket.ts";
+import {
+	CHANNEL_KINDS,
+	compareTs,
+	parseSlackTs,
+	type ChannelId,
+	type ChannelKind,
+	type SlackMessage,
+	type SlackTs,
+	type UserId,
+} from "../slack.ts";
 
 // Where each collected message went. Every hit of a sync gets exactly one.
 export const FATES = [
@@ -141,6 +138,18 @@ export function conversationsToRead(candidates: readonly SearchHit[]): Conversat
 	}
 	return [...byKey.values()];
 }
+
+export type CollectedItem = {
+	channelId: ChannelId;
+	channelName: string;
+	channelKind: ChannelKind;
+	triggerTs: SlackTs;
+	threadTs: SlackTs | null;
+	permalink: string;
+	authorName: string;
+	// Always contains the trigger and every message after it.
+	context: SlackMessage[];
+};
 
 export type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
 

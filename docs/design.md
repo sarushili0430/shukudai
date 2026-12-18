@@ -45,7 +45,7 @@ claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
 
 ## データの形
 
-### ブランド型（`server/domain/types.ts`）
+### ブランド型（`server/slack.ts`、`TicketId` は `server/features/tickets/ticket.ts`）
 
 `SlackTs`、`ChannelId`、`UserId`、`TicketId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
 
@@ -105,7 +105,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |
 | `created_at`, `updated_at` | |
 
-### チケットの状態遷移（`server/domain/ticket.ts`）
+### チケットの状態遷移（`server/features/tickets/ticket.ts`）
 
 遷移は 1 つの表に書く。DB は `UPDATE ... WHERE id = ? AND status = ?` で書き換える（compare-and-set）。sync と送信が同じチケットに同時に触れても、表にない遷移は DB で失敗する。
 
@@ -127,7 +127,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 ### 二重送信を防ぐ
 
 - 送信ボタンは `open` または `snoozed` を `sending` に書き換えられたときだけ `claude -p` を起動する。連打しても 2 回目の書き換えは失敗する。
-- 送る前に必ず check を実行する。check は返信先の会話から、trigger より後の自分の発言を返す。同じ文面（空白の違いは無視）があれば、post せずにその `ts` で `send_succeeded` にする。check が失敗したら post せず `send_failed` にする。この判断は `domain/ticket.ts` の `afterCheck` が行う。
+- 送る前に必ず check を実行する。check は返信先の会話から、trigger より後の自分の発言を返す。同じ文面（空白の違いは無視）があれば、post せずにその `ts` で `send_succeeded` にする。check が失敗したら post せず `send_failed` にする。この判断は `jobs/send.ts` の `afterCheck` が行う。
 - post の結果のチャンネルとスレッドが入力と違う、または文面が違うときは、`sent` にしたうえで `send_mismatch` を立てる（`afterPost`）。
 - サーバーの起動時に `sending` のまま残ったチケットを探す。見つけたら、check から送信をやり直す。
 

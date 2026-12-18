@@ -13,8 +13,7 @@ import {
 	type Db,
 	type SyncRun,
 } from "./db.ts";
-import { MAX_TEXT_LENGTH, snoozeUntil, type TicketEvent } from "./domain/ticket.ts";
-import { parseTicketId, type TicketId } from "./domain/types.ts";
+import { MAX_TEXT_LENGTH, parseTicketId, snoozeUntil, type TicketEvent, type TicketId } from "./features/tickets/ticket.ts";
 import { performSend, startSend } from "./jobs/send.ts";
 import type { Syncer } from "./jobs/sync.ts";
 

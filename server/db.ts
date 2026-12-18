@@ -1,25 +1,25 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { CLAIMS_CONVERSATION, DRAFT_EDITABLE, SYNC_OWNED, conversationKey, ticketKey, transition } from "./domain/ticket.ts";
-import type { TicketEvent, TicketPatch } from "./domain/ticket.ts";
-import {
-	CHANNEL_KINDS,
-	TICKET_KINDS,
-	TICKET_STATUSES,
-	parseChannelId,
-	parseSlackTs,
-	parseTicketId,
-	parseUserId,
-	tsToMs,
-	type SlackMessage,
-	type Ticket,
-	type TicketId,
-	type TicketStatus,
-	type UserId,
-} from "./domain/types.ts";
 import type { Breakdown, ExistingTickets, PlannedTicket } from "./domain/unreplied.ts";
 import type { SearchWindow } from "./domain/window.ts";
+import {
+	CLAIMS_CONVERSATION,
+	DRAFT_EDITABLE,
+	SYNC_OWNED,
+	TICKET_KINDS,
+	TICKET_STATUSES,
+	conversationKey,
+	parseTicketId,
+	ticketKey,
+	transition,
+	type Ticket,
+	type TicketEvent,
+	type TicketId,
+	type TicketPatch,
+	type TicketStatus,
+} from "./features/tickets/ticket.ts";
+import { CHANNEL_KINDS, parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage, type UserId } from "./slack.ts";
 
 export type Db = DatabaseSync;
 

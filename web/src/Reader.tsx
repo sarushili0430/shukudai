@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { MAX_TEXT_LENGTH, canApply } from "../../server/domain/ticket.ts";
-import { tsToMs, type SlackMessage } from "../../server/domain/types.ts";
+import { MAX_TEXT_LENGTH, canApply } from "../../server/features/tickets/ticket.ts";
+import { tsToMs, type SlackMessage } from "../../server/slack.ts";
 import type { Ticket } from "./api.ts";
 import { IconCheck, IconClock, IconDown, IconFold, IconOut, IconPencil, IconUp } from "./icons.tsx";
 import { foldThread, isTrigger, kindLabel, sendable, tabOf, type Edit, type SaveState } from "./inbox.ts";

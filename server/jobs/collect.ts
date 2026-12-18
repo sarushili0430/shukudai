@@ -1,19 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ClaudeRunner, Run, Usage } from "../claude/runner.ts";
+import type { CollectResult, ConversationRead, ThreadsResult } from "../claude/schemas.ts";
 import { applyEvent, existingTickets, getTicket, insertTicket, ticketsWithStatus, tx, updateContext, type Db } from "../db.ts";
-import { SYNC_OWNED } from "../domain/ticket.ts";
-import {
-	parseTicketId,
-	type ChannelId,
-	type ChannelKind,
-	type CollectResult,
-	type ConversationRead,
-	type SlackMessage,
-	type SlackTs,
-	type ThreadsResult,
-	type TicketId,
-	type UserId,
-} from "../domain/types.ts";
 import {
 	answeredTickets,
 	conversationsToRead,
@@ -25,6 +13,8 @@ import {
 	type HitFate,
 } from "../domain/unreplied.ts";
 import type { SearchWindow } from "../domain/window.ts";
+import { SYNC_OWNED, parseTicketId, type TicketId } from "../features/tickets/ticket.ts";
+import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 
 export type RunMetric = { name: "search" | "threads"; costUsd: number; durationMs: number; usage: Usage };
 

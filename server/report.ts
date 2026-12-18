@@ -1,8 +1,8 @@
 // A sync run as counts, times, costs and tokens. Never message text.
 import { getRaw, type Db, type SyncRun } from "./db.ts";
-import { CHANNEL_KINDS } from "./domain/types.ts";
 import { FATES, type Breakdown } from "./domain/unreplied.ts";
 import type { CollectTrace } from "./jobs/collect.ts";
+import { CHANNEL_KINDS } from "./slack.ts";
 
 const usd = (v: number | null) => (v === null ? "-" : `$${v.toFixed(4)}`);
 const sec = (ms: number | null) => (ms === null ? "-" : `${(ms / 1000).toFixed(1)}s`);
