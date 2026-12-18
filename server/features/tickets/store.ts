@@ -92,7 +92,7 @@ export function existingTickets(db: Db): ExistingTickets {
 	return { keys, claimed };
 }
 
-export type NewTicket = Pick<
+type NewTicket = Pick<
 	Ticket,
 	"channelId" | "channelName" | "channelKind" | "triggerTs" | "threadTs" | "permalink" | "authorId" | "authorName" | "context"
 >;

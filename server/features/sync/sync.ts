@@ -16,8 +16,8 @@ import {
 import { breakdown } from "./unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
 
-export type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number };
-export type SyncOutcome =
+type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number };
+type SyncOutcome =
 	| { kind: "done"; runId: number; ok: boolean; error: string | null }
 	| { kind: "busy"; heldBy: { runId: number; pid: number | null; startedAt: number } };
 

@@ -23,10 +23,10 @@ import {
 	type ThreadsResult,
 } from "./schemas.ts";
 
-export type CollectInput = { afterSec: number; beforeSec: number };
-export type ThreadsInput = { conversations: ConversationRequest[] };
+type CollectInput = { afterSec: number; beforeSec: number };
+type ThreadsInput = { conversations: ConversationRequest[] };
 
-export type DraftTicket = {
+type DraftTicket = {
 	ticketId: TicketId;
 	channelName: string;
 	channelKind: ChannelKind;
@@ -34,9 +34,9 @@ export type DraftTicket = {
 	triggerTs: SlackTs;
 	context: SlackMessage[];
 };
-export type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
+type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
 
-export type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
+type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
 
 // The post run's whole input. Nothing read from Slack goes in it.
 export type PostTarget = { channelId: ChannelId; threadTs: SlackTs | null; text: string };
@@ -65,7 +65,7 @@ const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
 
 type Measured = { costUsd: number; durationMs: number; usage: Usage };
-export type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
+type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
 
 const count = (v: unknown) => (typeof v === "number" ? v : 0);
 
@@ -100,7 +100,7 @@ export function parseClaudeOutput(stdout: string): ClaudeOutput {
 	return { ok: true, structured: result.structured_output, ...measured };
 }
 
-export type RealRunnerOptions = {
+type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;

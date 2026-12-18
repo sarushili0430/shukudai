@@ -7,7 +7,7 @@ import { syncRoutes } from "./features/sync/routes.ts";
 import type { Syncer } from "./features/sync/sync.ts";
 import { ticketRoutes } from "./features/tickets/routes.ts";
 
-export type AppDeps = {
+type AppDeps = {
 	db: Db;
 	runner: ClaudeRunner;
 	syncer: Syncer;

@@ -6,7 +6,7 @@ import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
 // Keeps one claude -p prompt to a size the model handles well.
 const CHUNK = 10;
 
-export type DraftSummary = { drafted: number; cost: number; ms: number; error: string | null };
+type DraftSummary = { drafted: number; cost: number; ms: number; error: string | null };
 
 // Tickets that fail to draft stay in drafting and are retried by the next sync.
 export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now: () => number): Promise<DraftSummary> {

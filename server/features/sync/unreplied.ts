@@ -26,7 +26,7 @@ export const FATES = [
 export type Fate = (typeof FATES)[number];
 export type HitFate = { hit: SearchHit; fate: Fate };
 
-export type FateCounts = Record<Fate, number>;
+type FateCounts = Record<Fate, number>;
 // Where a sync's messages went, overall and per channel kind. Counts only, never text.
 export type Breakdown = { total: number; byFate: FateCounts; byKind: Record<ChannelKind, FateCounts> };
 
@@ -71,7 +71,7 @@ export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
 	return [...byKey.values()];
 }
 
-export type Triage = {
+type Triage = {
 	settled: HitFate[];
 	// Hits that need their conversation read before a ticket can be planned.
 	candidates: SearchHit[];
@@ -131,7 +131,7 @@ export function conversationsToRead(candidates: readonly SearchHit[]): Conversat
 	return [...byKey.values()];
 }
 
-export type CollectedItem = {
+type CollectedItem = {
 	channelId: ChannelId;
 	channelName: string;
 	channelKind: ChannelKind;
@@ -143,7 +143,7 @@ export type CollectedItem = {
 	context: SlackMessage[];
 };
 
-export type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
+type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
 
 const byTs = (messages: readonly SlackMessage[]) => [...messages].sort((a, b) => compareTs(a.ts, b.ts));
 

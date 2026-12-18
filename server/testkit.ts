@@ -6,7 +6,7 @@ import { parseChannelId, parseSlackTs, parseUserId, type SlackTs } from "./slack
 
 export const ME = parseUserId("UME");
 const ALICE = parseUserId("UALICE");
-export const DEV = parseChannelId("CDEV");
+const DEV = parseChannelId("CDEV");
 export const DM_ALICE = parseChannelId("DALICE");
 
 export const MINUTE = 60_000;

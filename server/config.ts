@@ -50,7 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 		fakeFailCollectAfter: e.SHUKUDAI_FAKE_FAIL_COLLECT_AFTER ?? null,
 	};
 }
-export type Config = ReturnType<typeof loadConfig>;
+type Config = ReturnType<typeof loadConfig>;
 
 export function createRunner(config: Config): ClaudeRunner {
 	if (!config.fake) return createClaudeRunner(config.claude);

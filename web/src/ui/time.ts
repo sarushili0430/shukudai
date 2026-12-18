@@ -10,7 +10,7 @@ export function elapsed(from: number, now: number): string {
 }
 
 // How long a message has waited, as the step its age pill has warmed to. A day without a reply is overdue homework.
-export type AgeTone = "fresh" | "warm" | "hot" | "overdue";
+type AgeTone = "fresh" | "warm" | "hot" | "overdue";
 
 export function ageTone(from: number, now: number): AgeTone {
 	const d = now - from;

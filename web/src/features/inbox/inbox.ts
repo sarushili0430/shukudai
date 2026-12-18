@@ -82,7 +82,7 @@ export const sendable = (t: Ticket, text: string) =>
 
 // The thread as the reading column lays it out. The trigger and everything after it are read in full.
 // The few messages just before it show as one line each, and anything older waits behind a count.
-export type Thread = { earlier: SlackMessage[]; recent: SlackMessage[]; open: SlackMessage[] };
+type Thread = { earlier: SlackMessage[]; recent: SlackMessage[]; open: SlackMessage[] };
 
 export function foldThread(t: Ticket, keep = 2): Thread {
 	const at = t.context.findIndex((m) => compareTs(m.ts, t.triggerTs) >= 0);

@@ -70,7 +70,7 @@ const unfinishedRuns = (db: Db) =>
 export const syncLockHolder = (db: Db, now: number, staleMs: number): SyncRun | null =>
 	unfinishedRuns(db).find((r) => holdsLock(r, now, staleMs)) ?? null;
 
-export type SyncStart = { runId: number; window: SearchWindow } | { heldBy: SyncRun };
+type SyncStart = { runId: number; window: SearchWindow } | { heldBy: SyncRun };
 
 // Check and insert in one write transaction, so two processes cannot both start a run.
 export function startSyncRun(

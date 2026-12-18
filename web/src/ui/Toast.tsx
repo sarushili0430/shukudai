@@ -3,7 +3,7 @@ import { IconAlert, IconCheck, IconClose } from "./icons.tsx";
 import { Kbd } from "./Kbd.tsx";
 
 // undo carries whatever the caller needs to undo the action, next to the button's label.
-export type ToastState<Undo extends { label: string } = { label: string }> = {
+type ToastState<Undo extends { label: string } = { label: string }> = {
 	key: number;
 	text: string;
 	tone: "done" | "error";

@@ -4,7 +4,7 @@ import { compareTs, parseSlackTs, type ChannelId, type ChannelKind, type SlackMe
 import { NO_USAGE, type ClaudeRunner, type Run } from "./runner.ts";
 import type { DraftOutput } from "./schemas.ts";
 
-export type FakeChannel = { id: ChannelId; name: string; kind: ChannelKind };
+type FakeChannel = { id: ChannelId; name: string; kind: ChannelKind };
 
 export type FakeMessage = SlackMessage & {
 	channelId: ChannelId;
@@ -31,7 +31,7 @@ export type FakeControls = {
 	misroutePost: { channelId?: ChannelId; threadTs?: SlackTs | null } | null;
 };
 
-export type FakeRunner = ClaudeRunner & {
+type FakeRunner = ClaudeRunner & {
 	slack: FakeSlack;
 	controls: FakeControls;
 	calls: { collect: number; threads: number; draft: number; check: number; post: number };

@@ -17,7 +17,7 @@ import {
 } from "./unreplied.ts";
 import type { SearchWindow } from "./window.ts";
 
-export type RunMetric = { name: "search" | "threads"; costUsd: number; durationMs: number; usage: Usage };
+type RunMetric = { name: "search" | "threads"; costUsd: number; durationMs: number; usage: Usage };
 
 // Everything behind one collect, kept per sync run so a surprising number can be explained later.
 export type CollectTrace = {
@@ -30,7 +30,7 @@ export type CollectTrace = {
 
 type Totals = { cost: number; ms: number; trace: CollectTrace };
 
-export type CollectOutcome =
+type CollectOutcome =
 	| ({
 			ok: true;
 			myUserId: UserId;
