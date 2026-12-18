@@ -13,6 +13,7 @@ import type { Status } from "./api.ts";
 import {
 	EMPTY_INBOX,
 	TABS,
+	clearedToday,
 	countsFor,
 	foldThread,
 	groupsFor,
@@ -247,6 +248,28 @@ describe("nextWake", () => {
 		];
 		expect(nextWake(tickets)).toEqual({ count: 2, at: 5000 });
 		expect(nextWake([ticket()])).toBeNull();
+	});
+});
+
+describe("clearedToday", () => {
+	// Local wall-clock times, so the expectations hold in any TZ.
+	const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).getTime();
+	const now = at(18, 15);
+
+	it("counts what was sent or dismissed since local midnight", () => {
+		const tickets = [
+			ticket({ status: "sent", updatedAt: at(18, 0) }),
+			ticket({ status: "dismissed", updatedAt: at(18, 9, 30) }),
+			ticket({ status: "sent", updatedAt: at(17, 23, 59) }),
+		];
+		expect(clearedToday(tickets, now)).toBe(2);
+	});
+
+	it("leaves out what is still waiting, on its way, or was answered in Slack", () => {
+		const tickets = (["open", "drafting", "sending", "snoozed", "not_needed", "auto_done"] as const).map((status) =>
+			ticket({ status, updatedAt: at(18, 10) }),
+		);
+		expect(clearedToday(tickets, now)).toBe(0);
 	});
 });
 

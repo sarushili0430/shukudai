@@ -109,6 +109,12 @@ export function nextWake(tickets: readonly Ticket[]): { count: number; at: numbe
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
 }
 
+// How many tickets the user sent or dismissed since local midnight.
+export function clearedToday(tickets: readonly Ticket[], now: number): number {
+	const midnight = new Date(now).setHours(0, 0, 0, 0);
+	return tickets.filter((t) => (t.status === "sent" || t.status === "dismissed") && t.updatedAt >= midnight).length;
+}
+
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
 export type InboxZero = "unsynced" | "failing" | "clear";
 

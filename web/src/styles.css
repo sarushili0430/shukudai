@@ -484,9 +484,23 @@ kbd {
 	font-weight: 600;
 }
 
-.last-sync {
+.foot-lines {
+	display: grid;
 	min-width: 0;
-	margin-right: auto;
+	margin: 0 auto 0 0;
+	line-height: 1.5;
+}
+
+.cleared {
+	color: var(--ink-2);
+}
+
+.cleared strong {
+	color: var(--ink);
+	font-weight: 600;
+}
+
+.last-sync {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;

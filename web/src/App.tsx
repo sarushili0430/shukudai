@@ -6,6 +6,7 @@ import { Hanamaru, IconAlert, IconClock, IconSync } from "./icons.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
+	clearedToday,
 	countsFor,
 	groupsFor,
 	inboxZero,
@@ -521,7 +522,13 @@ export function App() {
 					me={me}
 					onSelect={(t) => setSelection({ id: t.id, index: rows.indexOf(t) })}
 				/>
-				<SyncFoot status={inbox.status} now={now} failing={alert !== null} onSync={() => void sync()} />
+				<SyncFoot
+					status={inbox.status}
+					now={now}
+					cleared={inbox.tickets ? clearedToday(inbox.tickets, now) : 0}
+					failing={alert !== null}
+					onSync={() => void sync()}
+				/>
 			</div>
 			<main className="main">
 				{selected ? (
@@ -566,18 +573,25 @@ export function App() {
 	);
 }
 
-function SyncFoot(props: { status: Status | null; now: number; failing: boolean; onSync: () => void }) {
+function SyncFoot(props: { status: Status | null; now: number; cleared: number; failing: boolean; onSync: () => void }) {
 	const { status, now } = props;
 	const running = status?.running === true;
 	return (
 		<footer className={props.failing ? "side-foot failing" : "side-foot"}>
-			<span className="last-sync">
-				{running
-					? "同期中…"
-					: status?.lastSuccessAt
-						? `最終同期 ${clock(status.lastSuccessAt, now)}（${elapsed(status.lastSuccessAt, now)}前）`
-						: "まだ同期していません"}
-			</span>
+			<p className="foot-lines">
+				{props.cleared > 0 && (
+					<span className="cleared">
+						今日 <strong>{props.cleared}</strong>件 片付けました
+					</span>
+				)}
+				<span className="last-sync">
+					{running
+						? "同期中…"
+						: status?.lastSuccessAt
+							? `最終同期 ${clock(status.lastSuccessAt, now)}（${elapsed(status.lastSuccessAt, now)}前）`
+							: "まだ同期していません"}
+				</span>
+			</p>
 			<button
 				className="icon-button sync"
 				aria-label="今すぐ同期"
