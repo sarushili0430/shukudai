@@ -133,6 +133,7 @@ function Thread({ ticket: t, me, now }: { ticket: Ticket; me: string | null; now
 			<>
 				<span className="msg-author">{name(m)}</span>
 				<time>{clock(tsToMs(m.ts), now)}</time>
+				{trigger && t.kind !== "none" && <span className="msg-tag">{t.kind === "action" ? "依頼" : "返信先"}</span>}
 			</>
 		);
 		return (
@@ -220,6 +221,8 @@ function Draft(props: Props) {
 	const sending = t.status === "sending";
 	const waitingForDraft = drafting && !props.syncRunning;
 	const tooLong = text.length > MAX_TEXT_LENGTH;
+	// Until the user types, the reply on screen is the one the AI wrote.
+	const byAI = !edit && !sending && (t.kind === "reply" || t.kind === "action") && Boolean(t.draft);
 
 	// The field is as tall as its text, so the whole reply reads without a scrollbar inside the card.
 	useLayoutEffect(() => {
@@ -238,6 +241,7 @@ function Draft(props: Props) {
 				</label>
 				<span className="draft-to">{replyPlace(t)}</span>
 				{edit && <span className={`save-state ${edit.state}`}>{SAVE_LABEL[edit.state]}</span>}
+				{byAI && <span className="draft-by">AIの下書きです。送る前に直せます</span>}
 			</div>
 			{t.status === "snoozed" && t.snoozeUntil !== null && (
 				<p className="draft-note">

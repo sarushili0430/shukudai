@@ -776,6 +776,19 @@ time {
 	font-size: 15px;
 }
 
+/* Names the message the draft answers: the one the user was asked in, or asked to do something in. */
+.msg-tag {
+	margin-left: auto;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: var(--paper);
+	color: var(--ink-2);
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 20px;
+	white-space: nowrap;
+}
+
 .mention {
 	padding: 1px 5px;
 	border-radius: 5px;
@@ -821,7 +834,8 @@ time {
 	overflow-wrap: anywhere;
 }
 
-.save-state {
+.save-state,
+.draft-by {
 	margin-left: auto;
 	color: var(--ink-3);
 }
