@@ -2,12 +2,12 @@ import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } fr
 import { MAX_TEXT_LENGTH, canApply } from "../../server/features/tickets/ticket.ts";
 import { tsToMs, type SlackMessage } from "../../server/slack.ts";
 import type { Ticket } from "./api.ts";
-import { IconCheck, IconClock, IconDown, IconFold, IconOut, IconPencil, IconUp } from "./icons.tsx";
 import { foldThread, isTrigger, kindLabel, sendable, tabOf, type Edit, type SaveState } from "./inbox.ts";
 import { capFor } from "./keys.ts";
-import { Kbd } from "./overlays.tsx";
-import { slackText } from "./slackText.ts";
-import { ageTone, clock, elapsed } from "./time.ts";
+import { IconCheck, IconClock, IconDown, IconFold, IconOut, IconPencil, IconUp } from "./ui/icons.tsx";
+import { Kbd } from "./ui/Kbd.tsx";
+import { slackText } from "./ui/slackText.ts";
+import { ageTone, clock, elapsed } from "./ui/time.ts";
 
 export type TicketCommand = "send" | "snooze" | "dismiss" | "reopen";
 

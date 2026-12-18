@@ -1,37 +1,11 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 import { snoozeUntil } from "../../server/features/tickets/ticket.ts";
 import type { SnoozePreset, Ticket } from "./api.ts";
-import { IconCheck, IconAlert, IconClock, IconClose } from "./icons.tsx";
 import { SHORTCUTS, type Shortcut } from "./keys.ts";
-import { clock } from "./time.ts";
-
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl ";
-
-export const Kbd = ({ cap }: { cap: string }) => <kbd>{cap.replace("⌘", MOD)}</kbd>;
-
-// A native modal dialog: it traps the focus, and closing it hands the focus back to whatever opened it.
-function Modal(props: { label: string; className: string; onClose: () => void; children: ReactNode }) {
-	const ref = useRef<HTMLDialogElement>(null);
-	useLayoutEffect(() => {
-		const dialog = ref.current!;
-		dialog.showModal();
-		return () => dialog.close();
-	}, []);
-	return (
-		<dialog
-			ref={ref}
-			className={props.className}
-			aria-label={props.label}
-			onCancel={(e) => {
-				e.preventDefault();
-				props.onClose();
-			}}
-			onClick={(e) => e.target === ref.current && props.onClose()}
-		>
-			{props.children}
-		</dialog>
-	);
-}
+import { IconClock, IconClose } from "./ui/icons.tsx";
+import { Kbd } from "./ui/Kbd.tsx";
+import { Modal } from "./ui/Modal.tsx";
+import { clock } from "./ui/time.ts";
 
 const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
 	{ id: "3h", label: "3時間後" },
@@ -117,38 +91,5 @@ export function KeysDialog(props: { onClose: () => void }) {
 				))}
 			</div>
 		</Modal>
-	);
-}
-
-export type ToastState = {
-	key: number;
-	text: string;
-	tone: "done" | "error";
-	undo: { ticket: Ticket; label: string } | null;
-	// The key that does what the pointer just did.
-	hint: string | null;
-};
-
-export function Toast(props: { toast: ToastState; onUndo: () => void; onClose: () => void }) {
-	const { toast } = props;
-	return (
-		<div className={`toast ${toast.tone}`} key={toast.key}>
-			{toast.tone === "error" ? <IconAlert /> : <IconCheck />}
-			<span className="toast-text">{toast.text}</span>
-			{toast.hint && (
-				<span className="toast-hint">
-					次は <Kbd cap={toast.hint} /> でも
-				</span>
-			)}
-			{toast.undo && (
-				<button className="toast-undo" onClick={props.onUndo}>
-					{toast.undo.label}
-					<Kbd cap="Z" />
-				</button>
-			)}
-			<button className="toast-close" aria-label="閉じる" onClick={props.onClose}>
-				<IconClose />
-			</button>
-		</div>
 	);
 }

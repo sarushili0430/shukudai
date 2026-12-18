@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { canApply, type TicketId } from "../../server/features/tickets/ticket.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
-import { Hanamaru, IconAlert, IconClock, IconSync } from "./icons.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
@@ -27,10 +26,13 @@ import {
 	type Tab,
 } from "./inbox.ts";
 import { capFor, commandFor, type Command } from "./keys.ts";
-import { Kbd, KeysDialog, SnoozeDialog, Toast, type ToastState } from "./overlays.tsx";
+import { KeysDialog, SnoozeDialog } from "./overlays.tsx";
 import { Age, Reader, placeName, type TicketCommand } from "./Reader.tsx";
-import { slackText } from "./slackText.ts";
-import { clock, elapsed } from "./time.ts";
+import { Hanamaru, IconAlert, IconClock, IconSync } from "./ui/icons.tsx";
+import { Kbd } from "./ui/Kbd.tsx";
+import { slackText } from "./ui/slackText.ts";
+import { clock, elapsed } from "./ui/time.ts";
+import { Toast, type ToastState } from "./ui/Toast.tsx";
 
 type Action =
 	| { type: "send"; text: string }
@@ -146,14 +148,14 @@ export function App() {
 	const [tab, setTab] = useState<Tab>("todo");
 	const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
 	const [overlay, setOverlay] = useState<Overlay>(null);
-	const [toast, setToast] = useState<ToastState | null>(null);
+	const [toast, setToast] = useState<ToastState<{ ticket: Ticket; label: string }> | null>(null);
 	const listRef = useRef<HTMLElement>(null);
 	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
 
 	const toastKey = useRef(0);
-	const showToast = useCallback((t: Omit<ToastState, "key">) => setToast({ ...t, key: ++toastKey.current }), []);
+	const showToast = useCallback((t: Omit<ToastState<{ ticket: Ticket; label: string }>, "key">) => setToast({ ...t, key: ++toastKey.current }), []);
 	useEffect(() => {
 		if (!toast) return;
 		const id = setTimeout(() => setToast((t) => (t?.key === toast.key ? null : t)), TOAST_MS);
