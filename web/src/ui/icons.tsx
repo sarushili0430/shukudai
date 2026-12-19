@@ -38,7 +38,6 @@ export const IconAlert = icon(
 	</>,
 );
 export const IconFold = icon(<path d="m4 6 4 4 4-4" />);
-// A speech bubble: a message waiting for an answer.
 export const IconBubble = icon(
 	<path d="M4 3h8a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 11H7.5L5 13.5V11H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 3z" />,
 );

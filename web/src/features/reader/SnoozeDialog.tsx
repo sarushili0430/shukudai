@@ -13,7 +13,6 @@ const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
 
 const STEP: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
 
-// subject names what is being snoozed.
 export function SnoozeDialog(props: { subject: string; onPick: (preset: SnoozePreset) => void; onClose: () => void }) {
 	const now = Date.now();
 	const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
