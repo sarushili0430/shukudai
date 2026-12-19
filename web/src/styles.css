@@ -199,7 +199,7 @@ kbd {
 .side {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: auto auto minmax(0, 1fr) auto;
+	grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 	min-width: 0;
 	min-height: 0;
 	border-right: 1px solid var(--line);
@@ -300,6 +300,50 @@ kbd {
 	font-size: 12px;
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
+}
+
+/* A todo to write down, at the top of the list it joins. */
+.add-todo {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 10px 10px 0;
+	padding: 0 8px 0 10px;
+	border-radius: 9px;
+	background: var(--paper);
+	box-shadow: 0 0 0 1px var(--line);
+	color: var(--ink-3);
+}
+
+.add-todo:focus-within {
+	box-shadow: 0 0 0 1.5px var(--ink);
+	color: var(--ink);
+}
+
+.add-todo input {
+	flex: 1;
+	min-width: 0;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	font-size: 13px;
+}
+
+.add-todo input:focus-visible {
+	outline: none;
+}
+
+.add-todo input::placeholder {
+	color: var(--ink-3);
+}
+
+/* The key hint only while the field is empty and waiting. */
+.add-todo:focus-within kbd,
+.add-todo input:not(:placeholder-shown) + kbd {
+	visibility: hidden;
 }
 
 .list {

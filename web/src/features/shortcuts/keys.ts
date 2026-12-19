@@ -11,6 +11,7 @@ export type Command =
 	| { type: "reopen" }
 	| { type: "undo" }
 	| { type: "slack" }
+	| { type: "add" }
 	| { type: "help" };
 
 // One key press, as the page sees it. focus is where the press landed: a text field, a button or link
@@ -64,6 +65,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 	{ group: "宿題", caps: ["U"], label: "未対応に戻す・スヌーズを解除する", keys: ["u"], command: { type: "reopen" } },
 	{ group: "宿題", caps: ["Z"], label: "直前の操作を元に戻す", keys: ["z"], command: { type: "undo" } },
 	{ group: "宿題", caps: ["O"], label: "Slackで開く", keys: ["o"], command: { type: "slack" } },
+	{ group: "宿題", caps: ["C"], label: "ToDoを追加する", keys: ["c"], command: { type: "add" } },
 	...TABS.map(
 		(t, i): Shortcut => ({
 			group: "タブ",

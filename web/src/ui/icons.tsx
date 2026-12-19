@@ -29,6 +29,7 @@ export const IconClock = icon(
 );
 export const IconCheck = icon(<path d="m3.5 8.5 3 3 6-7" />);
 export const IconClose = icon(<path d="m4 4 8 8M12 4l-8 8" />);
+export const IconPlus = icon(<path d="M8 3.5v9M3.5 8h9" />);
 export const IconPencil = icon(<path d="M10.5 3 13 5.5 5.5 13H3v-2.5zM9 4.5 11.5 7" />);
 export const IconAlert = icon(
 	<>

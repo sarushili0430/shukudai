@@ -64,6 +64,13 @@ describe("commandFor", () => {
 		expect(commandFor(press("?", { shift: true }))).toEqual({ type: "help" });
 	});
 
+	it("goes to the ToDo field with c, from the list or a button but not while typing", () => {
+		expect(commandFor(press("c"))).toEqual({ type: "add" });
+		expect(commandFor(press("c", { focus: "control" }))).toEqual({ type: "add" });
+		expect(commandFor(press("c", { focus: "field" }))).toBeNull();
+		expect(commandFor(press("c", { mod: true }))).toBeNull();
+	});
+
 	it("gives each tab its number", () => {
 		TABS.forEach((t, i) => expect(commandFor(press(String(i + 1)))).toEqual({ type: "tab", tab: t.id }));
 	});
@@ -85,5 +92,6 @@ describe("the shortcut table", () => {
 		expect(capFor("edit")).toBe("R");
 		expect(capFor("send")).toBe("⌘↵");
 		expect(capFor("snooze")).toBe("H");
+		expect(capFor("add")).toBe("C");
 	});
 });

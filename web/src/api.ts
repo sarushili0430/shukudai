@@ -56,6 +56,7 @@ export const api = {
 	dismiss: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/dismiss`, {}),
 	reopen: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/reopen`, {}),
 	todos: () => call<{ todos: Todo[] }>("GET", "/api/todos").then((r) => r.todos),
+	addTodo: (title: string) => call<ChangedTodo>("POST", "/api/todos", { title }),
 	snoozeTodo: (id: TodoId, preset: SnoozePreset) => call<ChangedTodo>("POST", `/api/todos/${id}/snooze`, { preset }),
 	doneTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/done`, {}),
 	reopenTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/reopen`, {}),

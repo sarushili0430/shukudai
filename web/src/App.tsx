@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TicketId } from "../../server/features/tickets/ticket.ts";
 import type { TodoId } from "../../server/features/todos/todo.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status } from "./api.ts";
+import { AddTodo } from "./features/inbox/AddTodo.tsx";
 import { Empty } from "./features/inbox/Empty.tsx";
 import {
 	EMPTY_INBOX,
@@ -127,6 +128,7 @@ export function App() {
 	const [overlay, setOverlay] = useState<Overlay>(null);
 	const listRef = useRef<HTMLElement>(null);
 	const draftRef = useRef<HTMLTextAreaElement>(null);
+	const addRef = useRef<HTMLInputElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
 	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string }>();
@@ -342,6 +344,22 @@ export function App() {
 		setSelection({ id: result.id, index: 0 });
 	};
 
+	// Resolves to whether the server took the todo. It lands in 未対応, so that tab opens to show it.
+	const addTodo = async (title: string): Promise<boolean> => {
+		try {
+			const { todo } = await api.addTodo(title);
+			dispatch({ type: "changed", seq: ++seq.current, item: manualItem(todo) });
+			if (tab !== "todo") openTab("todo");
+			setAnnouncement(`ToDoを追加しました: ${todo.title}`);
+			return true;
+		} catch (err) {
+			const message = `ToDoを追加できませんでした。${errorText(err)}`;
+			setAnnouncement(message);
+			showToast({ text: message, tone: "error", undo: null, hint: null });
+			return false;
+		}
+	};
+
 	const sync = async () => {
 		setSyncError(null);
 		try {
@@ -389,6 +407,8 @@ export function App() {
 			case "slack":
 				if (t?.source === "slack") window.open(t.permalink, "_blank", "noopener,noreferrer");
 				return;
+			case "add":
+				return addRef.current?.focus();
 			case "help":
 				return setOverlay({ type: "keys" });
 		}
@@ -480,6 +500,7 @@ export function App() {
 						</button>
 					))}
 				</nav>
+				<AddTodo inputRef={addRef} cap={capFor("add")} onAdd={addTodo} />
 				<ItemList
 					listRef={listRef}
 					groups={groups}
