@@ -16,12 +16,10 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 
 ## 使い方
 
-1. `pnpm install` を実行します。
-2. `pnpm sync:once` を実行し、1 回だけ同期します。初回は過去 3 日分を検索します。
-3. `pnpm start` を実行し、http://127.0.0.1:4870 を開きます。
-4. 常駐させるときは `scripts/install-launchd.sh` を実行します。止めるときは `scripts/uninstall-launchd.sh` を実行します。
+1. `scripts/start.sh` を実行します。Node.js、pnpm、`claude` があるかを確かめ、`pnpm install` とビルドをしてからサーバーを起動し、http://127.0.0.1:4870 をブラウザで開きます。起動直後に 1 回同期し、初回は過去 3 日分を検索します。`Ctrl-C` で止まります。
+2. 常駐させるときは `scripts/install-launchd.sh` を実行します。止めるときは `scripts/uninstall-launchd.sh` を実行します。常駐中に `scripts/start.sh` を実行すると、ブラウザを開くだけです。
 
-本物の Slack に触れずに画面を試すときは、`SHUKUDAI_CLAUDE=fake pnpm start` を実行します。テスト用の架空のチケットが表示されます。
+本物の Slack に触れずに画面を試すときは、`scripts/start.sh --fake` を実行します。テスト用の架空のチケットが http://127.0.0.1:4871 に表示されます。常駐中のサーバーとはポートが別なので、並べて動かせます。ブラウザを開きたくないときは `--no-open` を付けます。
 
 ## 開発と更新
 
