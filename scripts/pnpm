@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Runs pnpm, through corepack when pnpm itself is not on PATH (node 25+ no longer ships a pnpm shim).
+set -euo pipefail
+
+if command -v pnpm >/dev/null; then exec pnpm "$@"; fi
+if command -v corepack >/dev/null; then exec corepack pnpm "$@"; fi
+echo "pnpm is required: run 'corepack enable pnpm' or 'npm install -g pnpm'" >&2
+exit 1

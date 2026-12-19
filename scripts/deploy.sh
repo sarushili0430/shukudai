@@ -25,7 +25,7 @@ if [[ "$CONCLUSION" != success ]]; then
 fi
 
 git merge --ff-only --quiet "$SHA"
-pnpm install --frozen-lockfile
-pnpm build
+scripts/pnpm install --frozen-lockfile
+scripts/pnpm build
 launchctl kickstart -k "gui/$(id -u)/$LABEL"
 echo "deployed ${SHA:0:7}"
