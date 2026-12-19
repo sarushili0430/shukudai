@@ -1,6 +1,6 @@
 # 宿題 MVP 設計
 
-宿題は、Slack で自分が返信すべきメッセージを 10 分おきに集め、返信案付きのチケットとして localhost の画面に並べる個人用アプリです。画面で返信案を直して送信できます。
+宿題は、Slack で自分が返信すべきメッセージを 10 分おきに集め、返信案付きのチケットとして localhost の画面に並べる個人用アプリです。画面で返信案を直して送信できます。自分で書いた ToDo も、同じ一覧に並べられます。
 
 ## 前提（2026-12-18 に実測）
 
@@ -24,7 +24,7 @@
 ```
 launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
            ├─ scheduler   10 分おきに sync を 1 本だけ実行（どのプロセスでも実行中なら飛ばす）
-           ├─ Hono API    チケットの取得・操作・送信
+           ├─ Hono API    チケットと ToDo の取得・操作、チケットの送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
 claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
@@ -45,9 +45,9 @@ claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
 
 ## データの形
 
-### ブランド型（`server/slack.ts`、`TicketId` は `server/features/tickets/ticket.ts`）
+### ブランド型（`server/slack.ts`、`TicketId` は `server/features/tickets/ticket.ts`、`TodoId` は `server/features/todos/todo.ts`）
 
-`SlackTs`、`ChannelId`、`UserId`、`TicketId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
+`SlackTs`、`ChannelId`、`UserId`、`TicketId`、`TodoId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
 
 ### collect と threads の出力（境界で zod により parse する）
 
@@ -124,6 +124,50 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 
 `sent` と `auto_done` で終わる。`dismissed` は画面の「未対応に戻す」で `open` に戻せる。ただし同じ会話にほかの生きたチケットがあれば `claimed` で断り、1 つの会話に生きたチケットを 2 つ作らない。`snoozed` の `reopen` はスヌーズの解除で、`snooze_until` を消す。sync は `sending` のチケットに触れない。
 
+### ToDo（`todos` テーブル）
+
+ToDo は、自分が画面から書き足す宿題。Slack とは関係がなく、sync も送信も触れない。
+
+| 列 | 内容 |
+|---|---|
+| `id` | `TodoId` |
+| `title` | 前後の空白を除いた 1〜500 文字。API は空白だけの題を 400 で断る |
+| `status` | 下の状態遷移表の値 |
+| `snooze_until` | `snoozed` のときだけ値を持つ |
+| `created_at`, `updated_at` | |
+
+`todos` テーブルは最初のリリースの後に足した。`CREATE TABLE IF NOT EXISTS` で作るので、前からある DB にも次の起動で表ができる。
+
+API は `GET /api/todos`、`POST /api/todos`、`POST /api/todos/:id/snooze`、`POST /api/todos/:id/done`、`POST /api/todos/:id/reopen` の 5 つ。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
+
+### ToDo の状態遷移（`server/features/todos/todo.ts`）
+
+チケットと同じく遷移を 1 つの表に書き、DB は compare-and-set で書き換える。表にない遷移は 409 で断る。
+
+| 今の状態 | イベント | 次の状態 |
+|---|---|---|
+| `open` | `snooze(until)` | `snoozed` |
+| `snoozed` | `snooze_expired` | `open` |
+| `open`, `snoozed` | `done` | `done` |
+| `snoozed`, `done` | `reopen` | `open` |
+
+ToDo のスヌーズは、タイマーではなく `GET /api/todos` が終わらせる。一覧を返す前に、`snooze_until` を過ぎた `snoozed` を `open` に戻す。何度呼んでも、2 つのリクエストが重なっても、結果は同じになる。スヌーズの選択肢（3 時間後と、明日の朝 9:00）は `server/snooze.ts` にあり、チケットと ToDo で共有する。
+
+### 画面の一覧の行（`web/src/features/inbox/inbox.ts`）
+
+一覧の 1 行は `Item` で、`source` だけで見分ける。
+
+```ts
+type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
+```
+
+どちらも `id`、`status`、`snoozeUntil`、`createdAt`、`updatedAt` を持つ。そのため、選択、操作中の印、トーストの「元に戻す」は、どちらの行にも同じように働く。
+
+- タブは、ToDo の `open` が未対応、`snoozed` がスヌーズ中、`done` が完了。
+- 未対応とスヌーズ中では、ToDo は「確認・作業」のグループに入る。Slack のチケットと混ぜて、待ち始めた時刻の古い順に並べる。待ち始めた時刻は、チケットでは受信時刻、ToDo では追加した時刻。
+- タブの件数、「今日片付けた」件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
+- 出どころのアイコンと名前は、`SourceMark.tsx` の `SOURCES` だけが持つ。Slack は吹き出し、ToDo はチェックボックス。行と読む欄はこの表を通して表示する。
+
 ### 二重送信を防ぐ
 
 - 送信ボタンは `open` または `snoozed` を `sending` に書き換えられたときだけ `claude -p` を起動する。連打しても 2 回目の書き換えは失敗する。
@@ -173,17 +217,21 @@ server/index.ts             起動、scheduler、起動時の reconcile
 server/app.ts               Hono のアプリ。Host と Content-Type の検査、各 feature のルートと静的ファイル
 server/config.ts            環境変数
 server/db.ts                node:sqlite、スキーマの作成と列の追加、行の読み出し
+server/http.ts              ルートが共有する :id と JSON 本文の parse
 server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
+server/snooze.ts            スヌーズの選択肢と、戻る時刻
 server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）
 server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
 server/features/send/       send.ts（check と post）, routes.ts
 server/features/sync/       sync.ts, collect.ts, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
                             routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts
+server/features/todos/      todo.ts（ToDo の型と状態遷移）, store.ts（SQL）, routes.ts
 web/src/App.tsx             画面の骨組み。状態、データの読み込み、キー操作の振り分け、レイアウト
 web/src/api.ts, poll.ts     HTTP クライアントと、リクエストを重ねないポーリング
 web/src/ui/                 チケットを知らない部品。icons, Kbd, Modal, Toast, useNow, time.ts, slackText.ts
-web/src/features/inbox/     inbox.ts（タブ、グループ、選択、reducer）, TicketList, SyncFoot, Empty, Age
-web/src/features/reader/    Reader, Thread, SnoozeDialog
+web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選択、reducer）, ItemList, SourceMark, AddTodo, SyncFoot,
+                            Empty, Age
+web/src/features/reader/    Reader, TodoReader, Thread, SnoozeDialog
 web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
 prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
 launchd/                    plist のテンプレートと install スクリプト
@@ -191,4 +239,4 @@ launchd/                    plist のテンプレートと install スクリプ�
 
 ## MVP でやらないこと
 
-Notion、手動 ToDo、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。
+Notion、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。
