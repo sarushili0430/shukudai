@@ -1,25 +1,15 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { Db } from "../../db.ts";
+import { body, idParam } from "../../http.ts";
 import { SNOOZE_PRESETS, snoozeUntil } from "../../snooze.ts";
 import { applyEvent, getTicket, listTickets, updateDraft, type ApplyResult } from "./store.ts";
-import { MAX_TEXT_LENGTH, parseTicketId, type TicketEvent, type TicketId } from "./ticket.ts";
+import { MAX_TEXT_LENGTH, parseTicketId, type TicketEvent } from "./ticket.ts";
 
 const draftBody = z.object({ draft: z.string().max(MAX_TEXT_LENGTH) });
 const snoozeBody = z.object({ preset: z.enum(SNOOZE_PRESETS) });
 
-export function ticketId(c: Context): TicketId | null {
-	try {
-		return parseTicketId(c.req.param("id") ?? "");
-	} catch {
-		return null;
-	}
-}
-
-export async function body<T>(c: Context, schema: z.ZodType<T>): Promise<T | null> {
-	const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
-	return parsed.success ? parsed.data : null;
-}
+export const ticketId = (c: Context) => idParam(c, parseTicketId);
 
 export function respond(c: Context, r: ApplyResult, okStatus: 200 | 202 = 200) {
 	if (r.ok) return c.json({ ticket: r.ticket }, okStatus);

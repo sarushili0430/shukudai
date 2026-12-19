@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { ClaudeRunner } from "../../claude/runner.ts";
 import type { Db } from "../../db.ts";
-import { body, respond, ticketId } from "../tickets/routes.ts";
+import { body } from "../../http.ts";
+import { respond, ticketId } from "../tickets/routes.ts";
 import { MAX_TEXT_LENGTH } from "../tickets/ticket.ts";
 import { performSend, startSend } from "./send.ts";
 
