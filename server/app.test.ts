@@ -1,25 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApp } from "./app.ts";
-import { createSyncer, runSync } from "./features/sync/sync.ts";
+import { runSync } from "./features/sync/sync.ts";
 import { getTicket } from "./features/tickets/store.ts";
-import { ME, harness } from "./testkit.ts";
+import { ME, harness, testApp } from "./testkit.ts";
 
 async function setup(controls = {}) {
 	const h = harness({ sendDelayMs: 20, ...controls });
 	const asked = h.say({ text: "<@UME> 資料ください", minutesAgo: 10 });
 	await runSync(h.deps);
-	const app = createApp({
-		...h.deps,
-		syncer: createSyncer(h.deps),
-		allowedHosts: ["localhost"],
-		staticRoot: null,
-		mode: "fake",
-		intervalMs: 600_000,
-	});
-	const ticket = h.all()[0]!;
-	const post = (path: string, json: unknown = {}) =>
-		app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) });
-	return { ...h, app, ticket, asked, post };
+	return { ...h, ...testApp(h), ticket: h.all()[0]!, asked };
 }
 
 describe("api", () => {

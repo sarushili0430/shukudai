@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { harness, MINUTE, testApp } from "../../testkit.ts";
+import type { Todo } from "./todo.ts";
+
+function setup() {
+	const h = harness();
+	const { app, post } = testApp(h);
+	const list = async () => ((await (await app.request("/api/todos")).json()) as { todos: Todo[] }).todos;
+	const add = async (title: string) => {
+		const res = await post("/api/todos", { title });
+		expect(res.status).toBe(201);
+		return ((await res.json()) as { todo: Todo }).todo;
+	};
+	const act = async (todo: Todo, path: string, json: unknown = {}) => {
+		const res = await post(`/api/todos/${todo.id}/${path}`, json);
+		return { status: res.status, body: (await res.json()) as { todo?: Todo; error?: string } };
+	};
+	return { ...h, post, list, add, act };
+}
+
+describe("todos api", () => {
+	it("adds a todo with its title trimmed, open, and lists it", async () => {
+		const s = setup();
+		const todo = await s.add("  請求書を送る \n");
+		expect(todo).toMatchObject({ title: "請求書を送る", status: "open", snoozeUntil: null, createdAt: s.now() });
+		expect(await s.list()).toEqual([todo]);
+	});
+
+	it("refuses a missing, empty, blank or too long title and stores nothing", async () => {
+		const s = setup();
+		for (const json of [{}, { title: "" }, { title: " \n\t" }, { title: "あ".repeat(501) }, { title: 3 }]) {
+			expect((await s.post("/api/todos", json)).status, JSON.stringify(json)).toBe(400);
+		}
+		expect(await s.list()).toEqual([]);
+		expect((await s.add("あ".repeat(500))).title).toHaveLength(500);
+	});
+
+	it("lists open todos oldest first", async () => {
+		const s = setup();
+		const first = await s.add("一つ目");
+		s.advance(MINUTE);
+		const second = await s.add("二つ目");
+		expect((await s.list()).map((t) => t.id)).toEqual([first.id, second.id]);
+	});
+
+	it("brings a snoozed todo back once its time has passed, however often it is listed", async () => {
+		const s = setup();
+		const todo = await s.add("見積もりを確認する");
+		const snoozed = await s.act(todo, "snooze", { preset: "3h" });
+		expect(snoozed.body.todo).toMatchObject({ status: "snoozed", snoozeUntil: s.now() + 180 * MINUTE });
+
+		s.advance(180 * MINUTE - 1);
+		expect(await s.list()).toMatchObject([{ status: "snoozed" }]);
+		s.advance(1);
+		expect(await s.list()).toMatchObject([{ status: "open", snoozeUntil: null }]);
+		expect(await s.list()).toMatchObject([{ status: "open", snoozeUntil: null }]);
+	});
+
+	it("completes a todo and reopens it", async () => {
+		const s = setup();
+		const todo = await s.add("会議室を予約する");
+		expect(await s.act(todo, "done")).toMatchObject({ status: 200, body: { todo: { status: "done" } } });
+		expect(await s.list()).toMatchObject([{ id: todo.id, status: "done" }]);
+		expect(await s.act(todo, "reopen")).toMatchObject({ status: 200, body: { todo: { status: "open" } } });
+	});
+
+	it("completes or unsnoozes a snoozed todo, clearing its snooze", async () => {
+		const s = setup();
+		const a = await s.add("a");
+		const b = await s.add("b");
+		await s.act(a, "snooze", { preset: "tomorrow_morning" });
+		await s.act(b, "snooze", { preset: "3h" });
+		expect((await s.act(a, "done")).body.todo).toMatchObject({ status: "done", snoozeUntil: null });
+		expect((await s.act(b, "reopen")).body.todo).toMatchObject({ status: "open", snoozeUntil: null });
+	});
+
+	it("rejects transitions the table does not allow", async () => {
+		const s = setup();
+		const todo = await s.add("名刺を発注する");
+		expect(await s.act(todo, "reopen")).toEqual({ status: 409, body: { error: "rejected" } });
+		await s.act(todo, "done");
+		expect(await s.act(todo, "done")).toEqual({ status: 409, body: { error: "rejected" } });
+		expect(await s.act(todo, "snooze", { preset: "3h" })).toEqual({ status: 409, body: { error: "rejected" } });
+		expect(await s.list()).toMatchObject([{ status: "done" }]);
+	});
+
+	it("answers 404 for an unknown todo and 400 for a malformed id or preset", async () => {
+		const s = setup();
+		const todo = await s.add("x");
+		expect((await s.post("/api/todos/00000000-0000-4000-8000-000000000000/done")).status).toBe(404);
+		expect((await s.post("/api/todos/not-an-id/done")).status).toBe(400);
+		expect((await s.act(todo, "snooze", { preset: "forever" })).status).toBe(400);
+	});
+
+	it("lists only the latest 100 done todos, newest first", async () => {
+		const s = setup();
+		for (let i = 0; i < 101; i++) {
+			await s.act(await s.add(`t${i}`), "done");
+			s.advance(1);
+		}
+		const titles = (await s.list()).map((t) => t.title);
+		expect(titles).toHaveLength(100);
+		expect(titles[0]).toBe("t100");
+		expect(titles).not.toContain("t0");
+	});
+});

@@ -4,17 +4,22 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "./db.ts";
+import { insertTodo, listTodos } from "./features/todos/store.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+function tempPath(): string {
+	const dir = mkdtempSync(join(tmpdir(), "shukudai-db-"));
+	dirs.push(dir);
+	return join(dir, "old.db");
+}
+
 describe("openDb", () => {
 	it("adds new sync_runs columns to a database made before they existed, keeping its rows", () => {
-		const dir = mkdtempSync(join(tmpdir(), "shukudai-db-"));
-		dirs.push(dir);
-		const path = join(dir, "old.db");
+		const path = tempPath();
 		const old = new DatabaseSync(path);
 		old.exec(`CREATE TABLE sync_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at INTEGER NOT NULL,
 			finished_at INTEGER, status TEXT NOT NULL, error TEXT, my_user_id TEXT, searched_after INTEGER NOT NULL,
@@ -30,5 +35,21 @@ describe("openDb", () => {
 		db.close();
 		// Opening again is a no-op.
 		openDb(path).close();
+	});
+
+	it("gives a database from before todos the todos table, keeping its tickets", () => {
+		const path = tempPath();
+		const before = openDb(path);
+		before.exec("DROP TABLE todos");
+		before.exec(`INSERT INTO tickets (id, channel_id, channel_name, channel_kind, trigger_ts, permalink, author_id,
+			author_name, received_at, context_json, status, created_at, updated_at)
+			VALUES ('t1', 'C1', 'dev', 'channel', '1.0', 'https://x', 'U1', 'a', 1, '[]', 'drafting', 1, 1)`);
+		before.close();
+
+		const db = openDb(path);
+		const todo = insertTodo(db, "請求書を送る", 5);
+		expect(listTodos(db, 5)).toEqual([todo]);
+		expect(db.prepare("SELECT count(*) AS n FROM tickets").get()).toEqual({ n: 1 });
+		db.close();
 	});
 });
