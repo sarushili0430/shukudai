@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { snoozeUntil } from "../../../../server/snooze.ts";
-import type { SnoozePreset, Ticket } from "../../api.ts";
+import type { SnoozePreset } from "../../api.ts";
 import { IconClock } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { Modal } from "../../ui/Modal.tsx";
@@ -13,7 +13,8 @@ const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
 
 const STEP: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
 
-export function SnoozeDialog(props: { ticket: Ticket; onPick: (preset: SnoozePreset) => void; onClose: () => void }) {
+// subject names what is being snoozed.
+export function SnoozeDialog(props: { subject: string; onPick: (preset: SnoozePreset) => void; onClose: () => void }) {
 	const now = Date.now();
 	const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
 		const step = STEP[e.key];
@@ -27,7 +28,7 @@ export function SnoozeDialog(props: { ticket: Ticket; onPick: (preset: SnoozePre
 		<Modal label="スヌーズ" className="palette" onClose={props.onClose}>
 			<p className="palette-head">
 				<span className="palette-title">いつ戻しますか</span>
-				<span className="palette-subject">{props.ticket.summary ?? props.ticket.authorName}</span>
+				<span className="palette-subject">{props.subject}</span>
 			</p>
 			<ul onKeyDown={onKeyDown}>
 				{PRESETS.map((p) => (

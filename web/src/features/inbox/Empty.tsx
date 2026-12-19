@@ -36,7 +36,7 @@ export function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () =
 			</section>
 		);
 	}
-	const wake = nextWake(inbox.tickets ?? []);
+	const wake = nextWake(inbox.items ?? []);
 	return (
 		<section className="reader empty zero">
 			<Hanamaru />
@@ -44,7 +44,7 @@ export function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () =
 			<p>
 				{wake
 					? `スヌーズ中の${wake.count}件は、${clock(wake.at, now)}から戻ってきます。`
-					: "返信を待っているメンションとDMはありません。"}
+					: "返信を待っているメンションとDMも、ToDoもありません。"}
 			</p>
 		</section>
 	);

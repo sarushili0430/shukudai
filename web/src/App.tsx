@@ -1,30 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { canApply, type TicketId } from "../../server/features/tickets/ticket.ts";
-import { api, errorText, isConflict, type SnoozePreset, type Status, type Ticket } from "./api.ts";
+import type { TicketId } from "../../server/features/tickets/ticket.ts";
+import type { TodoId } from "../../server/features/todos/todo.ts";
+import { api, errorText, isConflict, type SnoozePreset, type Status } from "./api.ts";
 import { Empty } from "./features/inbox/Empty.tsx";
 import {
 	EMPTY_INBOX,
 	TABS,
+	canAct,
 	clearedToday,
 	countsFor,
 	groupsFor,
 	isBusy,
+	manualItem,
 	reduce,
 	resolveSelection,
 	sendResult,
 	sendable,
 	shownDraft,
+	slackItem,
 	tabOf,
 	undoLabel,
 	type Inbox,
 	type InboxEvent,
+	type Item,
+	type ItemId,
 	type Selection,
 	type Tab,
 } from "./features/inbox/inbox.ts";
+import { ItemList } from "./features/inbox/ItemList.tsx";
 import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
-import { TicketList } from "./features/inbox/TicketList.tsx";
-import { Reader, type TicketCommand } from "./features/reader/Reader.tsx";
+import { Reader, type ReaderCommand } from "./features/reader/Reader.tsx";
 import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
+import { TodoReader } from "./features/reader/TodoReader.tsx";
 import { capFor, commandFor, type Command } from "./features/shortcuts/keys.ts";
 import { KeysDialog } from "./features/shortcuts/KeysDialog.tsx";
 import { poll, type Poller } from "./poll.ts";
@@ -43,9 +50,9 @@ type Action =
 // Whether the user pressed a key or clicked. A click gets told the key.
 type Via = "key" | "pointer";
 
-type Overlay = { type: "keys" } | { type: "snooze"; ticket: Ticket; via: Via } | null;
+type Overlay = { type: "keys" } | { type: "snooze"; item: Item; via: Via } | null;
 
-function request(id: TicketId, a: Action) {
+function ticketRequest(id: TicketId, a: Action) {
 	switch (a.type) {
 		case "send":
 			return api.send(id, a.text);
@@ -58,14 +65,36 @@ function request(id: TicketId, a: Action) {
 	}
 }
 
-function doneMessage(t: Ticket, a: Action, now: number): string {
+// A todo is finished rather than dismissed, and has no composer to send from.
+function todoRequest(id: TodoId, a: Action) {
+	switch (a.type) {
+		case "snooze":
+			return api.snoozeTodo(id, a.preset);
+		case "dismiss":
+			return api.doneTodo(id);
+		case "reopen":
+			return api.reopenTodo(id);
+		case "send":
+			throw new Error("a todo has nothing to send");
+	}
+}
+
+// Resolves to the item as the server now holds it.
+async function request(i: Item, a: Action): Promise<Item> {
+	if (i.source === "manual") return manualItem((await todoRequest(i.id, a)).todo);
+	return slackItem((await ticketRequest(i.id, a)).ticket);
+}
+
+const subject = (i: Item) => (i.source === "slack" ? (i.summary ?? i.authorName) : i.title);
+
+function doneMessage(i: Item, a: Action, now: number): string {
 	switch (a.type) {
 		case "send":
 			return "送信を開始しました";
 		case "snooze":
-			return t.snoozeUntil === null ? "スヌーズしました" : `スヌーズしました。${clock(t.snoozeUntil, now)}に戻ります`;
+			return i.snoozeUntil === null ? "スヌーズしました" : `スヌーズしました。${clock(i.snoozeUntil, now)}に戻ります`;
 		case "dismiss":
-			return t.kind === "action" ? "完了にしました" : "対応不要にしました";
+			return i.source === "slack" && i.kind !== "action" ? "対応不要にしました" : "完了にしました";
 		case "reopen":
 			return "未対応に戻しました";
 	}
@@ -100,7 +129,7 @@ export function App() {
 	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const focusRow = useRef(false);
 	const now = useNow(30_000);
-	const { toast, show: showToast, close: closeToast } = useToast<{ ticket: Ticket; label: string }>();
+	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string }>();
 
 	// Drafts save debounced, one save in flight per ticket. A failed save retries after the next good refresh.
 	const timers = useRef(new Map<TicketId, ReturnType<typeof setTimeout>>());
@@ -157,12 +186,13 @@ export function App() {
 	const refresh = useCallback(async () => {
 		const issued = ++seq.current;
 		try {
-			const [tickets, status] = await Promise.all([api.tickets(), api.status()]);
-			const before = store.current.tickets;
-			dispatch({ type: "loaded", seq: issued, tickets, status });
+			const [tickets, todos, status] = await Promise.all([api.tickets(), api.todos(), api.status()]);
+			const before = store.current.items;
+			const items = [...tickets.map(slackItem), ...todos.map(manualItem)];
+			dispatch({ type: "loaded", seq: issued, items, status });
 			setLoadError(null);
 			setSyncError(null);
-			const result = sendResult(before, store.current.tickets);
+			const result = sendResult(before, store.current.items);
 			if (result) {
 				setAnnouncement(result.text);
 				showToast({ text: result.text, tone: result.ok ? "done" : "error", undo: null, hint: null });
@@ -179,9 +209,9 @@ export function App() {
 		return p.stop;
 	}, [refresh]);
 
-	const groups = useMemo(() => (inbox.tickets ? groupsFor(tab, inbox.tickets) : []), [tab, inbox.tickets]);
-	const rows = useMemo(() => groups.flatMap((g) => g.tickets), [groups]);
-	const counts = useMemo(() => (inbox.tickets ? countsFor(inbox.tickets) : null), [inbox.tickets]);
+	const groups = useMemo(() => (inbox.items ? groupsFor(tab, inbox.items) : []), [tab, inbox.items]);
+	const rows = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+	const counts = useMemo(() => (inbox.items ? countsFor(inbox.items) : null), [inbox.items]);
 	const sel = resolveSelection(rows, selection);
 	const selected = rows.find((t) => t.id === sel.id) ?? null;
 	// What is on screen, for callbacks that answer after the render that started them.
@@ -221,35 +251,37 @@ export function App() {
 		setSelection({ id: null, index: 0 });
 	};
 
-	// The action in flight per ticket. The ref answers a second key press before the state has rendered.
-	const acting = useRef(new Map<TicketId, Action["type"]>());
-	const [pending, setPending] = useState<ReadonlyMap<TicketId, Action["type"]>>(acting.current);
-	const [failure, setFailure] = useState<{ id: TicketId; message: string } | null>(null);
+	// The action in flight per item. The ref answers a second key press before the state has rendered.
+	const acting = useRef(new Map<ItemId, Action["type"]>());
+	const [pending, setPending] = useState<ReadonlyMap<ItemId, Action["type"]>>(acting.current);
+	const [failure, setFailure] = useState<{ id: ItemId; message: string } | null>(null);
 
-	// Resolves to the ticket as the server now holds it, or to the error to show. The draft is saved
+	// Resolves to the item as the server now holds it, or to the error to show. A ticket's draft is saved
 	// first, so no action outruns typed text.
 	const act = useCallback(
-		async (t: Ticket, a: Action): Promise<Ticket | string> => {
+		async (i: Item, a: Action): Promise<Item | string> => {
 			// Where the focus was when the action started. A late answer must not pull it from wherever the user went.
 			const owner = document.activeElement;
 			try {
-				await save(t.id);
-				if (store.current.edits.get(t.id)?.state === "error") {
-					const message = "返信案を保存できなかったので、操作を取りやめました。";
-					setAnnouncement(message);
-					return message;
+				if (i.source === "slack") {
+					await save(i.id);
+					if (store.current.edits.get(i.id)?.state === "error") {
+						const message = "返信案を保存できなかったので、操作を取りやめました。";
+						setAnnouncement(message);
+						return message;
+					}
 				}
-				const { ticket } = await request(t.id, a);
+				const item = await request(i, a);
 				focusRow.current = document.activeElement === owner || document.activeElement === document.body;
-				dispatch({ type: "changed", seq: ++seq.current, ticket });
+				dispatch({ type: "changed", seq: ++seq.current, item });
 				// A send keeps its row until Slack answers. The reader moves on to the next one at once.
-				if (a.type === "send" && shown.current.sel.id === t.id) {
+				if (a.type === "send" && shown.current.sel.id === i.id) {
 					const next = shown.current.rows[shown.current.sel.index + 1];
 					if (next) setSelection({ id: next.id, index: shown.current.sel.index + 1 });
 				}
-				setAnnouncement(doneMessage(ticket, a, Date.now()));
+				setAnnouncement(doneMessage(item, a, Date.now()));
 				poller.current?.now();
-				return ticket;
+				return item;
 			} catch (err) {
 				const message = errorText(err);
 				setAnnouncement(message);
@@ -260,43 +292,43 @@ export function App() {
 		[dispatch, save],
 	);
 
-	// act, one action per ticket at a time. Answers null when the ticket already has one in flight.
-	const actOnce = async (t: Ticket, a: Action): Promise<Ticket | string | null> => {
-		if (acting.current.has(t.id)) return null;
+	// act, one action per item at a time. Answers null when the item already has one in flight.
+	const actOnce = async (i: Item, a: Action): Promise<Item | string | null> => {
+		if (acting.current.has(i.id)) return null;
 		const flight = (type: Action["type"] | null) => {
 			const next = new Map(acting.current);
-			if (type) next.set(t.id, type);
-			else next.delete(t.id);
+			if (type) next.set(i.id, type);
+			else next.delete(i.id);
 			acting.current = next;
 			setPending(next);
 		};
 		flight(a.type);
 		setFailure(null);
-		const result = await act(t, a);
+		const result = await act(i, a);
 		flight(null);
 		return result;
 	};
 
-	const run = async (t: Ticket, a: Action, via: Via) => {
-		const result = await actOnce(t, a);
+	const run = async (i: Item, a: Action, via: Via) => {
+		const result = await actOnce(i, a);
 		if (result === null) return;
 		if (typeof result === "string") {
-			setFailure({ id: t.id, message: result });
+			setFailure({ id: i.id, message: result });
 			return;
 		}
 		// A send reports back once Slack has answered.
 		if (a.type === "send") return;
-		const label = undoLabel(t.status, result.status);
+		const label = undoLabel(i, result);
 		showToast({
 			text: doneMessage(result, a, Date.now()),
 			tone: "done",
-			undo: label ? { ticket: result, label } : null,
+			undo: label ? { item: result, label } : null,
 			hint: via === "pointer" ? capFor(a.type) : null,
 		});
 	};
 
 	const undo = async () => {
-		const target = toast?.undo?.ticket;
+		const target = toast?.undo?.item;
 		if (!target) return;
 		closeToast();
 		const result = await actOnce(target, { type: "reopen" });
@@ -306,7 +338,7 @@ export function App() {
 			return;
 		}
 		focusRow.current = true;
-		setTab(tabOf(result.status));
+		setTab(tabOf(result));
 		setSelection({ id: result.id, index: 0 });
 	};
 
@@ -340,21 +372,22 @@ export function App() {
 			case "leave":
 				return focusCurrentRow();
 			case "send": {
-				const text = t ? shownDraft(store.current, t) : "";
-				if (t && sendable(t, text)) void run(t, { type: "send", text }, via);
+				if (t?.source !== "slack") return;
+				const text = shownDraft(store.current, t);
+				if (sendable(t, text)) void run(t, { type: "send", text }, via);
 				return;
 			}
 			case "snooze":
-				if (t && canApply(t.status, "snooze")) setOverlay({ type: "snooze", ticket: t, via });
+				if (t && canAct(t, "snooze")) setOverlay({ type: "snooze", item: t, via });
 				return;
 			case "dismiss":
 			case "reopen":
-				if (t && canApply(t.status, cmd.type)) void run(t, { type: cmd.type }, via);
+				if (t && canAct(t, cmd.type)) void run(t, { type: cmd.type }, via);
 				return;
 			case "undo":
 				return void undo();
 			case "slack":
-				if (t) window.open(t.permalink, "_blank", "noopener,noreferrer");
+				if (t?.source === "slack") window.open(t.permalink, "_blank", "noopener,noreferrer");
 				return;
 			case "help":
 				return setOverlay({ type: "keys" });
@@ -386,7 +419,7 @@ export function App() {
 		return () => window.removeEventListener("keydown", onKey);
 	});
 
-	const placeholder = inbox.tickets === null ? (loadError ?? "読み込み中…") : null;
+	const placeholder = inbox.items === null ? (loadError ?? "読み込み中…") : null;
 	const me = inbox.status?.myUserId ?? null;
 	const alert = loadError ?? syncFailure(inbox.status) ?? syncError;
 	const draftError = inbox.status?.lastRun?.status === "ok" ? inbox.status.lastRun.error : null;
@@ -447,7 +480,7 @@ export function App() {
 						</button>
 					))}
 				</nav>
-				<TicketList
+				<ItemList
 					listRef={listRef}
 					groups={groups}
 					placeholder={placeholder}
@@ -456,18 +489,18 @@ export function App() {
 					now={now}
 					tab={tab}
 					me={me}
-					onSelect={(t) => setSelection({ id: t.id, index: rows.indexOf(t) })}
+					onSelect={(i) => setSelection({ id: i.id, index: rows.indexOf(i) })}
 				/>
 				<SyncFoot
 					status={inbox.status}
 					now={now}
-					cleared={inbox.tickets ? clearedToday(inbox.tickets, now) : 0}
+					cleared={inbox.items ? clearedToday(inbox.items, now) : 0}
 					failing={alert !== null}
 					onSync={() => void sync()}
 				/>
 			</div>
 			<main className="main">
-				{selected ? (
+				{selected?.source === "slack" ? (
 					<Reader
 						key={selected.id}
 						ticket={selected}
@@ -483,7 +516,18 @@ export function App() {
 						onEdit={(text) => editDraft(selected.id, text)}
 						onSave={() => void save(selected.id)}
 						onMove={move}
-						onCommand={(type: TicketCommand) => perform({ type }, "pointer")}
+						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
+					/>
+				) : selected?.source === "manual" ? (
+					<TodoReader
+						key={selected.id}
+						todo={selected}
+						now={now}
+						pending={pending.get(selected.id) ?? null}
+						error={failure?.id === selected.id ? failure.message : null}
+						position={{ index: sel.index, total: rows.length }}
+						onMove={move}
+						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
 					/>
 				) : placeholder !== null ? (
 					<section className="reader empty">
@@ -497,11 +541,11 @@ export function App() {
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
 			{overlay?.type === "snooze" && (
 				<SnoozeDialog
-					ticket={overlay.ticket}
+					subject={subject(overlay.item)}
 					onClose={() => setOverlay(null)}
 					onPick={(preset) => {
 						setOverlay(null);
-						void run(overlay.ticket, { type: "snooze", preset }, overlay.via);
+						void run(overlay.item, { type: "snooze", preset }, overlay.via);
 					}}
 				/>
 			)}

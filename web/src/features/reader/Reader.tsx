@@ -1,15 +1,16 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { MAX_TEXT_LENGTH, canApply } from "../../../../server/features/tickets/ticket.ts";
 import type { Ticket } from "../../api.ts";
 import { IconCheck, IconClock, IconDown, IconOut, IconPencil, IconUp } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { clock } from "../../ui/time.ts";
 import { Age } from "../inbox/Age.tsx";
-import { kindLabel, placeName, sendable, tabOf, type Edit, type SaveState } from "../inbox/inbox.ts";
+import { kindLabel, placeName, sendable, tabOf, type Edit, type SaveState, type SlackItem } from "../inbox/inbox.ts";
+import { SourceMark } from "../inbox/SourceMark.tsx";
 import { capFor } from "../shortcuts/keys.ts";
 import { Thread } from "./Thread.tsx";
 
-export type TicketCommand = "send" | "snooze" | "dismiss" | "reopen";
+export type ReaderCommand = "send" | "snooze" | "dismiss" | "reopen";
 
 const SAVE_LABEL: Record<SaveState, string> = {
 	dirty: "編集中",
@@ -27,8 +28,10 @@ const replyPlace = (t: Ticket) =>
 
 const dismissLabel = (t: Ticket) => (t.kind === "action" ? "完了にする" : "対応不要");
 
+type Position = { index: number; total: number };
+
 type Props = {
-	ticket: Ticket;
+	ticket: SlackItem;
 	text: string;
 	edit: Edit | undefined;
 	me: string | null;
@@ -36,51 +39,31 @@ type Props = {
 	syncRunning: boolean;
 	pending: string | null;
 	error: string | null;
-	position: { index: number; total: number };
+	position: Position;
 	draftRef: RefObject<HTMLTextAreaElement | null>;
 	onEdit: (text: string) => void;
 	onSave: () => void;
 	onMove: (step: 1 | -1) => void;
-	onCommand: (type: TicketCommand) => void;
+	onCommand: (type: ReaderCommand) => void;
 };
 
 export function Reader(props: Props) {
 	const { ticket: t, now, position } = props;
-	const finished = tabOf(t.status) === "done";
+	const finished = tabOf(t) === "done";
 	const waitingForDraft = t.status === "drafting" && !props.syncRunning;
 	return (
 		<section className="reader" aria-label="チケットの詳細">
-			<div className="reader-bar">
-				<span className="position">
-					{position.index + 1} / {position.total}
-				</span>
-				<button
-					className="icon-button"
-					aria-label="前の宿題"
-					title="前の宿題（K）"
-					aria-disabled={position.index === 0 || undefined}
-					onClick={() => props.onMove(-1)}
-				>
-					<IconUp />
-				</button>
-				<button
-					className="icon-button"
-					aria-label="次の宿題"
-					title="次の宿題（J）"
-					aria-disabled={position.index >= position.total - 1 || undefined}
-					onClick={() => props.onMove(1)}
-				>
-					<IconDown />
-				</button>
+			<ReaderBar position={position} onMove={props.onMove}>
 				<a className="ghost open-slack" href={t.permalink} target="_blank" rel="noreferrer">
 					Slackで開く
 					<IconOut />
 					<Kbd cap={capFor("slack")} />
 				</a>
-			</div>
+			</ReaderBar>
 			<div className="column">
 				<header className="lede">
 					<p className="where">
+						<SourceMark source={t.source} labelled />
 						<span>{placeName(t)}</span>
 						{t.kind !== null && t.kind !== "none" && <span className="kind">{kindLabel(t.kind)}</span>}
 					</p>
@@ -91,7 +74,7 @@ export function Reader(props: Props) {
 						<span>
 							{t.authorName} さんから {clock(t.receivedAt, now)} に受信
 						</span>
-						{!finished && <Age ticket={t} now={now} suffix="経過" />}
+						{!finished && <Age item={t} now={now} suffix="経過" />}
 					</p>
 				</header>
 				<Thread ticket={t} me={props.me} now={now} />
@@ -101,20 +84,58 @@ export function Reader(props: Props) {
 	);
 }
 
+// Where the item sits in the list, and the way to its neighbours. children go at the far end.
+export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) => void; children?: ReactNode }) {
+	const { position } = props;
+	return (
+		<div className="reader-bar">
+			<span className="position">
+				{position.index + 1} / {position.total}
+			</span>
+			<button
+				className="icon-button"
+				aria-label="前の宿題"
+				title="前の宿題（K）"
+				aria-disabled={position.index === 0 || undefined}
+				onClick={() => props.onMove(-1)}
+			>
+				<IconUp />
+			</button>
+			<button
+				className="icon-button"
+				aria-label="次の宿題"
+				title="次の宿題（J）"
+				aria-disabled={position.index >= position.total - 1 || undefined}
+				onClick={() => props.onMove(1)}
+			>
+				<IconDown />
+			</button>
+			{props.children}
+		</div>
+	);
+}
+
+type ActionProps = {
+	type: ReaderCommand;
+	label: string;
+	pending: string | null;
+	onCommand: (type: ReaderCommand) => void;
+	disabled?: boolean;
+	className?: string;
+};
+
 // One request at a time. Buttons stay enabled (aria-disabled) so the focus never falls off a clicked one.
-function ActionButton(props: Props & { type: TicketCommand; label: string; className?: string }) {
-	const { ticket: t, type } = props;
-	const usable = type !== "send" || sendable(t, props.text);
+export function ActionButton(props: ActionProps) {
 	return (
 		<button
 			className={props.className ?? "ghost"}
-			disabled={!usable}
-			aria-busy={props.pending === type || undefined}
+			disabled={props.disabled}
+			aria-busy={props.pending === props.type || undefined}
 			aria-disabled={props.pending !== null || undefined}
-			onClick={() => props.onCommand(type)}
+			onClick={() => props.onCommand(props.type)}
 		>
 			{props.label}
-			<Kbd cap={capFor(type)} />
+			<Kbd cap={capFor(props.type)} />
 		</button>
 	);
 }
@@ -184,7 +205,13 @@ function Draft(props: Props) {
 							送信中…
 						</button>
 					) : (
-						<ActionButton {...props} type="send" label="送信" className="primary" />
+						<ActionButton
+							{...props}
+							type="send"
+							label="送信"
+							className="primary"
+							disabled={!sendable(t, props.text)}
+						/>
 					)}
 					{canApply(t.status, "snooze") && <ActionButton {...props} type="snooze" label="スヌーズ" />}
 					{canApply(t.status, "reopen") && <ActionButton {...props} type="reopen" label="スヌーズを解除" />}

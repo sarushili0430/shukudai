@@ -390,6 +390,36 @@ kbd {
 	font-size: 12px;
 }
 
+/* Where an item came from. A Slack message is grey like the place beside it; a todo is in ink, as I wrote it. */
+.source {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 5px;
+}
+
+.source.slack {
+	color: var(--ink-3);
+}
+
+.source.manual {
+	color: var(--ink);
+}
+
+.row-head .source {
+	align-self: center;
+	margin-right: -2px;
+}
+
+.row-head .source .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.source-label {
+	font-weight: 600;
+}
+
 .row-head .age,
 .done-label {
 	flex-shrink: 0;
@@ -984,6 +1014,10 @@ textarea:disabled {
 	margin: 0;
 	padding: 14px 18px;
 	color: var(--ink-2);
+}
+
+.verdict > .draft-actions:first-child {
+	border-top: 0;
 }
 
 .verdict strong {

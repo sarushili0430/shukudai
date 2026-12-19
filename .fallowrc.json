@@ -20,9 +20,9 @@
       { "from": "sync", "allow": ["server", "tickets"] },
       { "from": "todos", "allow": ["server"] },
       { "from": "ui", "allow": [] },
-      { "from": "inbox", "allow": ["ui", "web", "tickets", "server"] },
+      { "from": "inbox", "allow": ["ui", "web", "tickets", "todos", "server"] },
       { "from": "shortcuts", "allow": ["ui", "inbox"] },
-      { "from": "reader", "allow": ["ui", "web", "inbox", "shortcuts", "tickets", "server"] }
+      { "from": "reader", "allow": ["ui", "web", "inbox", "shortcuts", "tickets", "todos", "server"] }
     ]
   }
 }

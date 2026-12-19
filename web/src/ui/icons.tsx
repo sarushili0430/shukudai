@@ -37,6 +37,16 @@ export const IconAlert = icon(
 	</>,
 );
 export const IconFold = icon(<path d="m4 6 4 4 4-4" />);
+// A speech bubble: a message waiting for an answer.
+export const IconBubble = icon(
+	<path d="M4 3h8a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 12 11H7.5L5 13.5V11H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 3z" />,
+);
+export const IconCheckbox = icon(
+	<>
+		<rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+		<path d="m5.5 8.2 1.8 1.8 3.2-3.8" />
+	</>,
+);
 
 // 花丸: the spiral-and-petals mark a teacher draws on finished homework. One stroke, so it can be drawn in.
 const HANAMARU = (() => {

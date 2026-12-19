@@ -1,6 +1,25 @@
-import { MAX_TEXT_LENGTH, canApply, type Ticket, type TicketId, type TicketKind, type TicketStatus } from "../../../../server/features/tickets/ticket.ts";
+import {
+	MAX_TEXT_LENGTH,
+	canApply,
+	type Ticket,
+	type TicketId,
+	type TicketKind,
+	type TicketStatus,
+} from "../../../../server/features/tickets/ticket.ts";
+import { canApplyTodo, type Todo, type TodoEvent, type TodoStatus } from "../../../../server/features/todos/todo.ts";
 import { compareTs, type SlackMessage } from "../../../../server/slack.ts";
 import type { Status } from "../../api.ts";
+
+// One row of the list. Every source has an id, a status, snoozeUntil and its times, so code that needs
+// only those reads any item. source says which of the rest it has.
+export type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
+export type SlackItem = Extract<Item, { source: "slack" }>;
+export type ManualItem = Extract<Item, { source: "manual" }>;
+export type Source = Item["source"];
+export type ItemId = Item["id"];
+
+export const slackItem = (t: Ticket): Item => ({ ...t, source: "slack" });
+export const manualItem = (t: Todo): Item => ({ ...t, source: "manual" });
 
 export type Tab = "todo" | "snoozed" | "not_needed" | "done";
 
@@ -11,7 +30,7 @@ export const TABS: readonly { id: Tab; label: string }[] = [
 	{ id: "done", label: "完了" },
 ];
 
-const TAB_OF: Record<TicketStatus, Tab> = {
+const TICKET_TAB: Record<TicketStatus, Tab> = {
 	drafting: "todo",
 	open: "todo",
 	sending: "todo",
@@ -22,7 +41,12 @@ const TAB_OF: Record<TicketStatus, Tab> = {
 	auto_done: "done",
 };
 
-export const tabOf = (s: TicketStatus) => TAB_OF[s];
+const TODO_TAB: Record<TodoStatus, Tab> = { open: "todo", snoozed: "snoozed", done: "done" };
+
+export const tabOf = (i: Item) => (i.source === "slack" ? TICKET_TAB[i.status] : TODO_TAB[i.status]);
+
+// When the item started waiting: a message when it arrived, a todo when I wrote it down.
+export const since = (i: Item) => (i.source === "slack" ? i.receivedAt : i.createdAt);
 
 // 未対応 and スヌーズ中 group rows by kind. A ticket with no kind is still waiting for its draft.
 const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: boolean }> = {
@@ -32,38 +56,48 @@ const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: bo
 	pending: { label: "返信案を作成中", keepEmpty: false },
 };
 
+// A todo is work to do, so it waits among the requests to check or do something.
+const groupOf = (i: Item) => (i.source === "manual" ? "action" : (i.kind ?? "pending"));
+
 export const kindLabel = (kind: TicketKind) => KIND_GROUPS[kind].label;
 
 export const placeName = (t: Ticket) =>
 	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
 
-export type Group = { label: string; tickets: Ticket[] };
+export type Group = { label: string; items: Item[] };
 
-export function groupsFor(tab: Tab, tickets: readonly Ticket[]): Group[] {
-	const inTab = tickets.filter((t) => TAB_OF[t.status] === tab);
-	if (tab === "done") return [{ label: "", tickets: inTab.sort((a, b) => b.updatedAt - a.updatedAt) }];
-	const oldestFirst = inTab.sort((a, b) => a.receivedAt - b.receivedAt);
-	if (tab === "not_needed") return [{ label: "", tickets: oldestFirst }];
+export function groupsFor(tab: Tab, items: readonly Item[]): Group[] {
+	const inTab = items.filter((i) => tabOf(i) === tab);
+	if (tab === "done") return [{ label: "", items: inTab.sort((a, b) => b.updatedAt - a.updatedAt) }];
+	const oldestFirst = inTab.sort((a, b) => since(a) - since(b));
+	if (tab === "not_needed") return [{ label: "", items: oldestFirst }];
 	const groups: Group[] = [];
 	for (const [key, { label, keepEmpty }] of Object.entries(KIND_GROUPS)) {
-		const rows = oldestFirst.filter((t) => (t.kind ?? "pending") === key);
-		if (keepEmpty || rows.length > 0) groups.push({ label, tickets: rows });
+		const rows = oldestFirst.filter((i) => groupOf(i) === key);
+		if (keepEmpty || rows.length > 0) groups.push({ label, items: rows });
 	}
 	return groups;
 }
 
-export function countsFor(tickets: readonly Ticket[]): Record<Tab, number> {
+export function countsFor(items: readonly Item[]): Record<Tab, number> {
 	const counts: Record<Tab, number> = { todo: 0, snoozed: 0, not_needed: 0, done: 0 };
-	for (const t of tickets) counts[TAB_OF[t.status]]++;
+	for (const i of items) counts[tabOf(i)]++;
 	return counts;
 }
 
-// The list cursor. index is where the selected row was last seen, so when its ticket leaves the list
-// (sent, snoozed, or changed by a poll) the row that took its place is selected.
-export type Selection = { id: TicketId | null; index: number };
+// The commands every source answers. A todo has nothing to dismiss, so dismissing one finishes it.
+type ItemCommand = "snooze" | "dismiss" | "reopen";
+const TODO_EVENT: Record<ItemCommand, TodoEvent["type"]> = { snooze: "snooze", dismiss: "done", reopen: "reopen" };
 
-export function resolveSelection(rows: readonly Ticket[], sel: Selection): Selection {
-	const at = rows.findIndex((t) => t.id === sel.id);
+export const canAct = (i: Item, command: ItemCommand) =>
+	i.source === "slack" ? canApply(i.status, command) : canApplyTodo(i.status, TODO_EVENT[command]);
+
+// The list cursor. index is where the selected row was last seen, so when its item leaves the list
+// (sent, snoozed, or changed by a poll) the row that took its place is selected.
+export type Selection = { id: ItemId | null; index: number };
+
+export function resolveSelection(rows: readonly Item[], sel: Selection): Selection {
+	const at = rows.findIndex((i) => i.id === sel.id);
 	if (at >= 0) return { id: sel.id, index: at };
 	const index = Math.max(0, Math.min(sel.index, rows.length - 1));
 	return { id: rows[index]?.id ?? null, index };
@@ -92,20 +126,23 @@ export function foldThread(t: Ticket, keep = 2): Thread {
 }
 
 // What the toast offers after an action. Reopen always lands in 未対応, so it is only an exact undo
-// when the ticket came from there.
-export function undoLabel(before: TicketStatus, after: TicketStatus): string | null {
-	if (!canApply(after, "reopen")) return null;
-	return before === "open" ? "元に戻す" : "未対応に戻す";
+// when the item came from there.
+export function undoLabel(before: Item, after: Item): string | null {
+	if (!canAct(after, "reopen")) return null;
+	return before.status === "open" ? "元に戻す" : "未対応に戻す";
 }
 
-export function nextWake(tickets: readonly Ticket[]): { count: number; at: number } | null {
-	const times = tickets.flatMap((t) => (t.status === "snoozed" && t.snoozeUntil !== null ? [t.snoozeUntil] : []));
+export function nextWake(items: readonly Item[]): { count: number; at: number } | null {
+	const times = items.flatMap((i) => (i.status === "snoozed" && i.snoozeUntil !== null ? [i.snoozeUntil] : []));
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
 }
 
-export function clearedToday(tickets: readonly Ticket[], now: number): number {
+// What I finished by hand: a sent or dismissed ticket, or a done todo. A ticket answered in Slack does not count.
+const cleared = (i: Item) => (i.source === "slack" ? i.status === "sent" || i.status === "dismissed" : i.status === "done");
+
+export function clearedToday(items: readonly Item[], now: number): number {
 	const midnight = new Date(now).setHours(0, 0, 0, 0);
-	return tickets.filter((t) => (t.status === "sent" || t.status === "dismissed") && t.updatedAt >= midnight).length;
+	return items.filter((i) => cleared(i) && i.updatedAt >= midnight).length;
 }
 
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
@@ -123,19 +160,19 @@ export type SaveState = "dirty" | "saving" | "error";
 export type Edit = { text: string; state: SaveState };
 
 export type Inbox = {
-	tickets: readonly Ticket[] | null; // null until the first load succeeds
+	items: readonly Item[] | null; // null until the first load succeeds
 	status: Status | null;
 	// Requests take a number from one counter when issued. A list older than the last applied result is stale.
 	seq: number;
 	edits: ReadonlyMap<TicketId, Edit>;
 };
 
-export const EMPTY_INBOX: Inbox = { tickets: null, status: null, seq: 0, edits: new Map() };
+export const EMPTY_INBOX: Inbox = { items: null, status: null, seq: 0, edits: new Map() };
 
 export type InboxEvent =
-	| { type: "loaded"; seq: number; tickets: Ticket[]; status: Status }
-	// A write answered with its ticket. seq is taken on arrival, so every list fetched before it is stale.
-	| { type: "changed"; seq: number; ticket: Ticket }
+	| { type: "loaded"; seq: number; items: Item[]; status: Status }
+	// A write answered with its item, which may be new. seq is taken on arrival, so every list fetched before it is stale.
+	| { type: "changed"; seq: number; item: Item }
 	| { type: "saved"; seq: number; ticket: Ticket; text: string }
 	| { type: "edited"; id: TicketId; text: string }
 	| { type: "saving"; id: TicketId; text: string }
@@ -145,11 +182,11 @@ export function reduce(s: Inbox, e: InboxEvent): Inbox {
 	switch (e.type) {
 		case "loaded":
 			if (e.seq <= s.seq) return s;
-			return { tickets: e.tickets, status: e.status, seq: e.seq, edits: liveEdits(s.edits, e.tickets) };
+			return { items: e.items, status: e.status, seq: e.seq, edits: liveEdits(s.edits, e.items) };
 		case "changed":
-			return patch(s, e.seq, e.ticket);
+			return patch(s, e.seq, e.item);
 		case "saved": {
-			const next = patch(s, e.seq, e.ticket);
+			const next = patch(s, e.seq, slackItem(e.ticket));
 			return next.edits.get(e.ticket.id)?.text === e.text ? withEdit(next, e.ticket.id, null) : next;
 		}
 		case "edited":
@@ -166,31 +203,32 @@ export function reduce(s: Inbox, e: InboxEvent): Inbox {
 export const shownDraft = (s: Inbox, t: Ticket) => s.edits.get(t.id)?.text ?? t.draft ?? "";
 
 export const isBusy = (s: Inbox) =>
-	s.tickets === null || s.status?.running === true || s.tickets.some((t) => t.status === "sending" || t.status === "drafting");
+	s.items === null || s.status?.running === true || s.items.some((i) => i.status === "sending" || i.status === "drafting");
 
 // What became of the sends the page was waiting on, for the toast and the screen reader.
 export function sendResult(
-	before: readonly Ticket[] | null,
-	after: readonly Ticket[] | null,
+	before: readonly Item[] | null,
+	after: readonly Item[] | null,
 ): { ok: boolean; text: string } | null {
 	if (!before || !after) return null;
-	const waiting = new Set(before.filter((t) => t.status === "sending").map((t) => t.id));
-	const settled = after.filter((t) => waiting.has(t.id));
-	if (settled.some((t) => t.status === "open")) return { ok: false, text: "送信できませんでした" };
-	if (settled.some((t) => t.status === "sent")) return { ok: true, text: "送信しました" };
+	const waiting = new Set(before.filter((i) => i.status === "sending").map((i) => i.id));
+	const settled = after.filter((i) => waiting.has(i.id));
+	if (settled.some((i) => i.status === "open")) return { ok: false, text: "送信できませんでした" };
+	if (settled.some((i) => i.status === "sent")) return { ok: true, text: "送信しました" };
 	return null;
 }
 
-function patch(s: Inbox, seq: number, ticket: Ticket): Inbox {
-	const tickets = s.tickets?.map((t) => (t.id === ticket.id ? ticket : t)) ?? null;
-	return { ...s, tickets, seq: Math.max(s.seq, seq), edits: tickets ? liveEdits(s.edits, tickets) : s.edits };
+function patch(s: Inbox, seq: number, item: Item): Inbox {
+	const known = s.items?.some((i) => i.id === item.id) ?? false;
+	const items = s.items && (known ? s.items.map((i) => (i.id === item.id ? item : i)) : [...s.items, item]);
+	return { ...s, items, seq: Math.max(s.seq, seq), edits: items ? liveEdits(s.edits, items) : s.edits };
 }
 
 // A finished or vanished ticket has nowhere to save its text to.
-function liveEdits(edits: ReadonlyMap<TicketId, Edit>, tickets: readonly Ticket[]): ReadonlyMap<TicketId, Edit> {
+function liveEdits(edits: ReadonlyMap<TicketId, Edit>, items: readonly Item[]): ReadonlyMap<TicketId, Edit> {
 	const dead = [...edits.keys()].filter((id) => {
-		const t = tickets.find((x) => x.id === id);
-		return !t || !canSend(t.status);
+		const i = items.find((x) => x.id === id);
+		return i?.source !== "slack" || !canSend(i.status);
 	});
 	if (dead.length === 0) return edits;
 	const next = new Map(edits);
