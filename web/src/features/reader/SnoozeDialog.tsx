@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { snoozeUntil } from "../../../../server/features/tickets/ticket.ts";
+import { snoozeUntil } from "../../../../server/snooze.ts";
 import type { SnoozePreset, Ticket } from "../../api.ts";
 import { IconClock } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";

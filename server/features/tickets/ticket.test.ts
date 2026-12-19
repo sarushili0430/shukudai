@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseChannelId, parseSlackTs } from "../../slack.ts";
-import { TICKET_STATUSES, nextStatus, replyTarget, snoozeUntil, transition, type TicketEvent, type TicketStatus } from "./ticket.ts";
+import { TICKET_STATUSES, nextStatus, replyTarget, transition, type TicketEvent, type TicketStatus } from "./ticket.ts";
 
 const ts = parseSlackTs;
 
@@ -81,15 +81,5 @@ describe("replyTarget", () => {
 	it("answers a DM inline and a threaded message in its thread", () => {
 		expect(replyTarget({ channelId, channelKind: "dm", threadTs: null, triggerTs: ts("10.0") }).threadTs).toBeNull();
 		expect(replyTarget({ channelId, channelKind: "dm", threadTs: ts("5.0"), triggerTs: ts("10.0") }).threadTs).toBe("5.0");
-	});
-});
-
-describe("snoozeUntil", () => {
-	const now = new Date(2026, 11, 18, 22, 30).getTime();
-	it("3h adds three hours", () => {
-		expect(snoozeUntil("3h", now) - now).toBe(3 * 60 * 60 * 1000);
-	});
-	it("tomorrow_morning is 9:00 local on the next day", () => {
-		expect(new Date(snoozeUntil("tomorrow_morning", now))).toEqual(new Date(2026, 11, 19, 9, 0));
 	});
 });

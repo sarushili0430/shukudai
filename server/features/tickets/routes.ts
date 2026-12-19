@@ -1,8 +1,9 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { Db } from "../../db.ts";
+import { SNOOZE_PRESETS, snoozeUntil } from "../../snooze.ts";
 import { applyEvent, getTicket, listTickets, updateDraft, type ApplyResult } from "./store.ts";
-import { MAX_TEXT_LENGTH, SNOOZE_PRESETS, parseTicketId, snoozeUntil, type TicketEvent, type TicketId } from "./ticket.ts";
+import { MAX_TEXT_LENGTH, parseTicketId, type TicketEvent, type TicketId } from "./ticket.ts";
 
 const draftBody = z.object({ draft: z.string().max(MAX_TEXT_LENGTH) });
 const snoozeBody = z.object({ preset: z.enum(SNOOZE_PRESETS) });

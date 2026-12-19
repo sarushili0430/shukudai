@@ -1,5 +1,6 @@
 import type { SyncHealth } from "../../server/features/sync/routes.ts";
-import type { SnoozePreset, Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
+import type { Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
+import type { SnoozePreset } from "../../server/snooze.ts";
 
 export type { SnoozePreset, Ticket };
 export type Status = SyncHealth & { myUserId: string | null; mode: "real" | "fake"; intervalMs: number };
