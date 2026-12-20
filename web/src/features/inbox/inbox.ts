@@ -114,15 +114,10 @@ const canSend = (s: TicketStatus) => canApply(s, "send_started");
 export const sendable = (t: Ticket, text: string) =>
 	canSend(t.status) && text.trim() !== "" && text.length <= MAX_TEXT_LENGTH;
 
-// The thread as the reading column lays it out. The trigger and everything after it are read in full.
-// The few messages just before it show as one line each, and anything older waits behind a count.
-type Thread = { earlier: SlackMessage[]; recent: SlackMessage[]; open: SlackMessage[] };
-
-export function foldThread(t: Ticket, keep = 2): Thread {
-	const at = t.context.findIndex((m) => compareTs(m.ts, t.triggerTs) >= 0);
-	const before = t.context.slice(0, Math.max(0, at));
-	const cut = Math.max(0, before.length - keep);
-	return { earlier: before.slice(0, cut), recent: before.slice(cut), open: t.context.slice(before.length) };
+// Only fold history when we can identify the message that prompted the ticket.
+export function foldThread(t: Ticket) {
+	const at = Math.max(0, t.context.findIndex((m) => isTrigger(t, m)));
+	return { earlier: t.context.slice(0, at), open: t.context.slice(at) };
 }
 
 // What the toast offers after an action. Reopen always lands in 未対応, so it is only an exact undo

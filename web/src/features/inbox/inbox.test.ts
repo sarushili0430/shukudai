@@ -260,18 +260,17 @@ describe("foldThread", () => {
 	it("reads the trigger and what follows in full, and folds what came before", () => {
 		const t = ticket({ triggerTs: parseSlackTs("5.0"), context: ["1.0", "2.0", "3.0", "4.0", "5.0", "6.0"].map(msg) });
 		const thread = foldThread(t);
-		expect(texts(thread.earlier)).toEqual(["1.0", "2.0"]);
-		expect(texts(thread.recent)).toEqual(["3.0", "4.0"]);
+		expect(texts(thread.earlier)).toEqual(["1.0", "2.0", "3.0", "4.0"]);
 		expect(texts(thread.open)).toEqual(["5.0", "6.0"]);
 	});
 
 	it("hides nothing when the trigger starts the conversation", () => {
 		const t = ticket({ triggerTs: parseSlackTs("5.0"), context: ["5.0", "6.0"].map(msg) });
-		expect(foldThread(t)).toEqual({ earlier: [], recent: [], open: t.context });
+		expect(foldThread(t)).toEqual({ earlier: [], open: t.context });
 	});
 
 	it("keeps every message readable when the trigger is not in the context", () => {
-		const t = ticket({ triggerTs: parseSlackTs("9.0"), context: ["1.0", "2.0"].map(msg) });
+		const t = ticket({ triggerTs: parseSlackTs("2.0"), context: ["1.0", "3.0"].map(msg) });
 		expect(foldThread(t).open).toEqual(t.context);
 	});
 });

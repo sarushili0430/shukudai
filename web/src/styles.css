@@ -759,152 +759,148 @@ kbd {
 	background: var(--chip);
 }
 
-.thread {
-	display: grid;
-	gap: 2px;
-	margin: 26px 0 0;
+/* ---- conversation */
+
+.thread ol {
+	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-/* A message from before the trigger: one quiet line until it is asked for. */
-.fold,
-.earlier {
-	display: grid;
-	grid-template-columns: 6.5em minmax(0, 1fr) auto;
-	align-items: baseline;
-	gap: 14px;
-	width: 100%;
-	padding: 6px 12px;
-	border: 0;
-	border-radius: 8px;
-	background: none;
-	color: var(--ink-3);
-	font-size: 13px;
-	text-align: left;
-}
-
-.earlier {
+.msg-head,
+.earlier summary {
 	display: flex;
 	align-items: center;
-	gap: 6px;
 }
 
-:is(.fold, .earlier):hover {
+.thread {
+	margin: 32px 0;
+}
+
+.earlier {
+	margin-bottom: 25px;
+	padding-block: 8px;
+	border-block: 1px solid var(--line);
+}
+
+.earlier summary {
+	width: fit-content;
+	gap: 7px;
+	padding: 5px 8px;
+	margin-left: -6px;
+	border-radius: 7px;
+	font-size: 12px;
+	color: var(--ink-2);
+	cursor: pointer;
+	list-style: none;
+}
+
+.earlier summary::-webkit-details-marker {
+	display: none;
+}
+
+.earlier summary:hover {
 	background: var(--hover);
-	color: var(--ink-2);
+	color: var(--ink);
 }
 
-.fold .msg-author {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	color: var(--ink-2);
+.earlier[open] summary .icon:last-child {
+	transform: rotate(180deg);
 }
 
-.fold-text {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+.earlier ol {
+	margin: 10px 0;
 }
 
 .msg {
 	display: grid;
-	grid-template-columns: 28px minmax(0, 1fr);
-	column-gap: 12px;
-	padding: 12px;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 4px 13px;
+	align-items: start;
+	padding: 6px 0;
+}
+
+.msg + .msg {
+	margin-top: 10px;
 }
 
 .avatar {
 	display: grid;
-	grid-row: 1 / span 2;
 	place-items: center;
-	width: 28px;
-	height: 28px;
+	grid-row: span 2;
+	width: 36px;
+	height: 36px;
 	border-radius: 50%;
-	background: var(--chip);
-	color: var(--ink-2);
-	font-size: 12.5px;
+	background: #e7e8f8;
+	color: #4a4c86;
 	font-weight: 600;
 	line-height: 1;
 }
 
+.msg:not(.trigger) .avatar {
+	background: var(--chip);
+	color: var(--ink-2);
+}
+
 .msg.mine .avatar {
-	background: var(--ink);
-	color: var(--on-ink);
+	background: #daece6;
+	color: #286957;
 }
 
 .msg-head {
-	display: flex;
-	align-items: baseline;
-	gap: 10px;
-	min-width: 0;
+	flex-wrap: wrap;
+	gap: 3px 11px;
 	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	line-height: 28px;
-	text-align: left;
+	font-size: 14.5px;
 }
 
 .msg-author {
-	min-width: 0;
-	font-size: 13.5px;
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
 
-time {
-	flex-shrink: 0;
-	white-space: nowrap;
-	color: var(--ink-3);
+time,
+.msg-tag {
+	color: var(--ink-2);
 	font-size: 12px;
-	font-variant-numeric: tabular-nums;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.msg-tag {
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: var(--desk);
+	font-size: 11px;
 }
 
 .msg-text {
 	margin: 0;
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	font-size: 14.5px;
-	line-height: 1.75;
-}
-
-/* The message that made this ticket: set off from the thread, flat under the raised draft that answers it. */
-.msg.trigger {
-	margin-top: 8px;
-	padding: 12px 18px 16px 12px;
-	border-radius: 14px;
-	background: var(--desk);
-}
-
-.msg.trigger .avatar,
-.msg.trigger .mention {
-	background: var(--paper);
-}
-
-.msg.trigger .msg-text {
+	white-space: pre-wrap;
 	font-size: 15px;
+	line-height: 1.9;
 }
 
-/* Names the message the draft answers: the one the user was asked in, or asked to do something in. */
-.msg-tag {
-	margin-left: auto;
-	padding: 0 8px;
-	border-radius: 6px;
-	background: var(--paper);
+.earlier .msg-text,
+.earlier .msg-head {
+	font-size: 13px;
 	color: var(--ink-2);
-	font-size: 11.5px;
-	font-weight: 600;
-	line-height: 20px;
-	white-space: nowrap;
+}
+
+.earlier .avatar {
+	width: 28px;
+	height: 28px;
+	font-size: 12px;
 }
 
 .mention {
-	padding: 1px 5px;
+	padding: 2px 5px;
 	border-radius: 5px;
-	background: var(--chip);
-	font-weight: 600;
+	background: var(--shu-wash);
+	color: var(--shu-text);
+	font-size: 0.92em;
+	font-weight: 500;
 }
 
 /* ---- the reply draft: the one raised surface in the column */
