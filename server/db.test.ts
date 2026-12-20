@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "./db.ts";
+import { getTicket, updateDraft } from "./features/tickets/store.ts";
+import { parseTicketId } from "./features/tickets/ticket.ts";
 import { insertTodo, listTodos } from "./features/todos/store.ts";
 
 const dirs: string[] = [];
@@ -18,6 +20,28 @@ function tempPath(): string {
 }
 
 describe("openDb", () => {
+	it("preserves old draft text without guessing its author, then remembers an edit across restarts", () => {
+		const path = tempPath();
+		const id = parseTicketId("00000000-0000-4000-8000-000000000001");
+		const old = openDb(path);
+		old.exec("ALTER TABLE tickets DROP COLUMN draft_author");
+		old.prepare(
+			`INSERT INTO tickets (id, channel_id, channel_name, channel_kind, trigger_ts, permalink, author_id,
+				author_name, received_at, context_json, kind, draft, status, created_at, updated_at)
+				VALUES (?, 'C1', 'dev', 'channel', '1.0', 'https://x', 'U1', 'a', 1, '[]', 'reply', ?, 'open', 1, 1)`,
+		).run(id, "移行前の案");
+		old.close();
+
+		const db = openDb(path);
+		expect(getTicket(db, id)).toMatchObject({ draft: "移行前の案", draftAuthor: null });
+		expect(updateDraft(db, id, "直した文面", 2)).toBe(true);
+		db.close();
+
+		const reopened = openDb(path);
+		expect(getTicket(reopened, id)).toMatchObject({ draft: "直した文面", draftAuthor: "user" });
+		reopened.close();
+	});
+
 	it("adds new sync_runs columns to a database made before they existed, keeping its rows", () => {
 		const path = tempPath();
 		const old = new DatabaseSync(path);

@@ -47,6 +47,7 @@ function ticket(over: Partial<Ticket> = {}): SlackItem {
 		kind: "reply",
 		summary: "要約",
 		draft: "承知しました",
+		draftAuthor: "ai",
 		status: "open",
 		snoozeUntil: null,
 		sentText: null,

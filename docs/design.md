@@ -100,6 +100,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `context_json` | 画面に出すスレッドの本文 |
 | `kind` | `reply`、`action`、`none`、未仕分けの `null` |
 | `summary`, `draft` | draft の出力。`draft` は自分の編集で上書きする |
+| `draft_author` | 生成時は `ai`、編集の保存時は `user`。移行前の下書きなど作成元が分からない場合は `NULL` のまま「返信案」と表示する |
 | `status` | 下の状態遷移表の値 |
 | `snooze_until` | `snoozed` のときだけ値を持つ |
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |

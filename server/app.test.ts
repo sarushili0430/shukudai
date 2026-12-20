@@ -11,6 +11,21 @@ async function setup(controls = {}) {
 }
 
 describe("api", () => {
+	it("returns who wrote a draft after an edit, a snooze and a fresh list request", async () => {
+		const s = await setup();
+		expect(s.ticket.draftAuthor).toBe("ai");
+		const path = `/api/tickets/${s.ticket.id}`;
+		const response = await s.app.request(`${path}/draft`, {
+			method: "PUT",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ draft: "自分で編集" }),
+		});
+		const edited = { draft: "自分で編集", draftAuthor: "user" };
+		expect(await response.json()).toMatchObject({ ticket: edited });
+		await s.post(`${path}/snooze`, { preset: "3h" });
+		expect(await (await s.app.request("/api/tickets")).json()).toMatchObject({ tickets: [{ ...edited, status: "snoozed" }] });
+	});
+
 	it("a double click on 送信 sends one message", async () => {
 		const s = await setup();
 		const [a, b] = await Promise.all([

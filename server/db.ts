@@ -9,6 +9,9 @@ export type Db = DatabaseSync;
 
 export const sqlList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(",");
 
+// Existing drafts have no reliable author. Leave them NULL when migrating.
+const DRAFT_AUTHOR = "TEXT CHECK (draft_author IN ('ai', 'user'))";
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS tickets (
 	id TEXT PRIMARY KEY,
@@ -25,6 +28,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 	kind TEXT CHECK (kind IN (${sqlList(TICKET_KINDS)})),
 	summary TEXT,
 	draft TEXT,
+	draft_author ${DRAFT_AUTHOR},
 	status TEXT NOT NULL CHECK (status IN (${sqlList(TICKET_STATUSES)})),
 	snooze_until INTEGER,
 	sent_text TEXT,
@@ -82,6 +86,7 @@ CREATE TABLE IF NOT EXISTS sync_run_raw (
 
 // Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it was.
 const ADDED_COLUMNS = [
+	["tickets", "draft_author", DRAFT_AUTHOR],
 	["sync_runs", "breakdown_json", "TEXT"],
 	["sync_runs", "pid", "INTEGER"],
 ] as const;

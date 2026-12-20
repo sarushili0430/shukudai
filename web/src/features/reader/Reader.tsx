@@ -146,8 +146,7 @@ function Draft(props: Props) {
 	const sending = t.status === "sending";
 	const waitingForDraft = drafting && !props.syncRunning;
 	const tooLong = text.length > MAX_TEXT_LENGTH;
-	// Until the user types, the reply on screen is the one the AI wrote.
-	const byAI = !edit && !sending && (t.kind === "reply" || t.kind === "action") && Boolean(t.draft);
+	const byAI = !edit && !sending && t.draftAuthor === "ai" && Boolean(t.draft);
 
 	// The field is as tall as its text, so the whole reply reads without a scrollbar inside the card.
 	useLayoutEffect(() => {
