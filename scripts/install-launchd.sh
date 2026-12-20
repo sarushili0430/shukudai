@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the web UI and installs the shukudai server as a launchd user agent.
+# Installs dependencies, builds the web UI and installs the shukudai server as a launchd user agent.
 # --dry-run renders the plist to a temp file and lints it, without building or loading anything.
 set -euo pipefail
 
@@ -39,7 +39,8 @@ if [[ $DRY_RUN == 1 ]]; then
 fi
 
 mkdir -p "$HOME/.shukudai/logs"
-(cd "$REPO" && scripts/pnpm.sh build)
+scripts/pnpm.sh install --frozen-lockfile
+scripts/pnpm.sh build
 
 DOMAIN="gui/$(id -u)"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
