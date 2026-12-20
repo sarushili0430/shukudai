@@ -9,7 +9,7 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 ## 必要なもの
 
 - macOS
-- Node.js 26 以上と pnpm（`corepack enable pnpm` で入ります）
+- Node.js 26 以上。pnpm は入っていなければ、スクリプトが `package.json` で指定した版を `npx` で使います
 - Claude Code（`claude`）。claude.ai にログインし、claude.ai の Slack コネクターを接続しておく
 
 `claude mcp list` で `claude.ai Slack` が `Connected` になっていれば準備できています。
