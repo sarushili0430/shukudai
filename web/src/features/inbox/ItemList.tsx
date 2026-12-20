@@ -1,5 +1,7 @@
 import type { RefObject } from "react";
 import { IconClock } from "../../ui/icons.tsx";
+import { ServiceMark } from "../../ui/ServiceMark.tsx";
+import { linkedServices, todoService } from "../../ui/services.ts";
 import { slackText } from "../../ui/slackText.ts";
 import { clock } from "../../ui/time.ts";
 import { Age } from "./Age.tsx";
@@ -10,6 +12,14 @@ function doneLabel(i: Item): string {
 	if (i.source === "manual") return "完了にした";
 	if (i.status === "dismissed") return i.kind === "action" ? "完了にした" : "対応不要にした";
 	return i.status === "sent" ? "送信済み" : "Slackで返信済み";
+}
+
+function RelatedServices({ item }: { item: Item }) {
+	if (item.source === "manual") {
+		const service = todoService(item.title);
+		return service && <ServiceMark service={service} />;
+	}
+	return linkedServices(triggerText(item)).filter((s) => s !== "slack").slice(0, 2).map((s) => <ServiceMark key={s} service={s} />);
 }
 
 export function ItemList(props: {
@@ -49,6 +59,7 @@ export function ItemList(props: {
 									>
 										<span className="row-head">
 											<SourceMark source={i.source} />
+											<RelatedServices item={i} />
 											{i.source === "slack" ? (
 												<>
 													<span className="author">{i.authorName}</span>

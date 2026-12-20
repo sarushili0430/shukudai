@@ -1,4 +1,6 @@
 import { IconCheck, IconClock } from "../../ui/icons.tsx";
+import { ServiceMark } from "../../ui/ServiceMark.tsx";
+import { todoService } from "../../ui/services.ts";
 import { clock } from "../../ui/time.ts";
 import { Age } from "../inbox/Age.tsx";
 import { canAct, type ManualItem } from "../inbox/inbox.ts";
@@ -19,6 +21,7 @@ type Props = {
 export function TodoReader(props: Props) {
 	const { todo: t, now } = props;
 	const done = t.status === "done";
+	const service = todoService(t.title);
 	return (
 		<section className="reader" aria-label="ToDoの詳細">
 			<ReaderBar position={props.position} onMove={props.onMove} />
@@ -26,6 +29,7 @@ export function TodoReader(props: Props) {
 				<header className="lede">
 					<p className="where">
 						<SourceMark source={t.source} labelled />
+						{service && <ServiceMark service={service} labelled />}
 					</p>
 					<h2 className="title">{t.title}</h2>
 					<p className="from">

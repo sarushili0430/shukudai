@@ -434,34 +434,17 @@ kbd {
 	font-size: 12px;
 }
 
-/* Where an item came from. A Slack message is grey like the place beside it; a todo is in ink, as I wrote it. */
-.source {
-	display: inline-flex;
-	flex-shrink: 0;
+.service,
+.manual-mark {
+	display: flex;
 	align-items: center;
-	gap: 5px;
+	flex: none;
+	gap: 6px;
 }
 
-.source.slack {
-	color: var(--ink-3);
-}
-
-.source.manual {
-	color: var(--ink);
-}
-
-.row-head .source {
-	align-self: center;
-	margin-right: -2px;
-}
-
-.row-head .source .icon {
-	width: 14px;
-	height: 14px;
-}
-
-.source-label {
-	font-weight: 600;
+.service img {
+	display: block;
+	object-fit: contain;
 }
 
 .row-head .age,
@@ -892,6 +875,20 @@ time,
 	width: 28px;
 	height: 28px;
 	font-size: 12px;
+}
+
+.service-url {
+	display: inline-block;
+	max-width: 100%;
+	vertical-align: top;
+	word-break: break-all;
+	text-wrap: wrap;
+}
+
+.service-url .service {
+	display: inline-flex;
+	margin-inline: 2px 4px;
+	vertical-align: -0.14em;
 }
 
 .mention {
@@ -1429,6 +1426,19 @@ dialog::backdrop {
 	}
 	.column {
 		padding: 4px 8px 88px;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	.service img {
+		background: #fff;
+		border-radius: 4px;
+		padding: 1.5px;
+	}
+
+	.row > .service img {
+		padding: 2px;
+		border-radius: 5px;
 	}
 }
 

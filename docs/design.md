@@ -167,7 +167,8 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 - タブは、ToDo の `open` が未対応、`snoozed` がスヌーズ中、`done` が完了。
 - 未対応とスヌーズ中では、ToDo は「確認・作業」のグループに入る。Slack のチケットと混ぜて、待ち始めた時刻の古い順に並べる。待ち始めた時刻は、チケットでは受信時刻、ToDo では追加した時刻。
 - タブの件数、「今日片付けた」件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
-- 出どころのアイコンと名前は、`SourceMark.tsx` の `SOURCES` だけが持つ。Slack は吹き出し、ToDo はチェックボックス。行と読む欄はこの表を通して表示する。
+- `SourceMark.tsx` が受信元を表示する。Slack で届いた Notion のリンクは、受信元が Slack、リンク先が Notion のまま扱う。リンク先や手入力の ToDo の先頭に書かれたサービス名からアイコンを選ぶ処理は `web/src/ui/services.ts` にまとめる。URL はホスト名が指定ドメインまたはそのサブドメインに一致した場合だけ対象になる。
+- `web/public/services/` の SVG は [SVG Logos](https://github.com/gilbarbara/logos)（[Iconify の logos セット](https://icon-sets.iconify.design/logos/)、`@iconify-json/logos` 1.2.21、CC0-1.0）から収録した。各ロゴは各権利者に帰属する。ファビコンの外部取得やリンク先の同期は行わない。
 
 ### 二重送信を防ぐ
 
@@ -240,4 +241,4 @@ launchd/                    plist のテンプレートと install スクリプ�
 
 ## MVP でやらないこと
 
-Notion、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。
+Notion との同期、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。

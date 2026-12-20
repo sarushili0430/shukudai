@@ -70,7 +70,7 @@ export function demoSlack(now: number): FakeSlack {
 				draft: "確認します。設定を見て、変更が必要ならこのスレッドで相談させてください。",
 			},
 		}),
-		m(PRODUCT, TANAKA, 5 * 60, "<@U0FAKEUSER1> 仕様書の料金表、最新版の数値に更新しておいてもらえますか？来週の顧客向け説明で使います。", {
+		m(PRODUCT, TANAKA, 5 * 60, "<@U0FAKEUSER1> 仕様書の料金表、最新版の数値に更新しておいてもらえますか？来週の顧客向け説明で使います。\n<https://www.notion.so/example/pricing|仕様書>", {
 			mentionsMe: true,
 			draftHint: {
 				kind: "action",
