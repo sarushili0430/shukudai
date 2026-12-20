@@ -1,7 +1,15 @@
 // Wire schemas for claude -p structured output, and the results they parse into. Each schema is a flat
 // object (no top-level union) so it works as a tool input schema; the parse functions turn it into the result unions.
 import { z } from "zod";
-import { TICKET_KINDS, parseTicketId, type TicketId, type TicketKind } from "../features/tickets/ticket.ts";
+import {
+	TICKET_KINDS,
+	parseTicketId,
+	type ResearchDoc,
+	type ResearchSource,
+	type TicketId,
+	type TicketKind,
+} from "../features/tickets/ticket.ts";
+import { RESEARCH_SOURCE_IDS } from "./research-tools.ts";
 import {
 	CHANNEL_KINDS,
 	SLACK_ID_PATTERN,
@@ -42,8 +50,11 @@ export type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | nu
 export type ConversationRead = { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] };
 export type ThreadsResult = { ok: true; conversations: ConversationRead[] } | { ok: false; error: string };
 
-export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string };
+export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string; research: string | null };
 export type DraftResult = { ok: true; drafts: DraftOutput[] } | { ok: false; error: string };
+
+type ResearchFindings = { findings: string; docs: ResearchDoc[]; openQuestions: string[] };
+export type ResearchResult = ({ ok: true; searched: ResearchSource[] } & ResearchFindings) | { ok: false; error: string };
 
 // What the read-only check run found: my messages after the trigger in the reply conversation.
 export type CheckResult =
@@ -114,8 +125,32 @@ const draftWire = z.object({
 			kind: z.enum(TICKET_KINDS),
 			summary: z.string(),
 			draft: z.string(),
+			research: z
+				.string()
+				.nullable()
+				.describe("for an action ticket that mostly means looking things up: what to look up, in one or two Japanese sentences; else null"),
 		}),
 	),
+});
+
+const researchWire = z.object({
+	ok: z.boolean().describe("false if the run could not look anything up at all"),
+	error: z.string().nullable(),
+	findings: z.string().describe("what the documents say about the question, in plain Japanese, at most about 600 characters"),
+	docs: z
+		.array(
+			z.object({
+				title: z.string().describe("the document, thread or page title as the tool showed it"),
+				url: z
+					.string()
+					.nullable()
+					.describe("its url or Slack permalink exactly as the tool returned it; for a Drive file known only by id, https://drive.google.com/open?id=<id>; else null"),
+				source: z.enum(RESEARCH_SOURCE_IDS).nullable().describe("the connector it was found through"),
+				note: z.string().describe("what in it bears on the question, one Japanese sentence"),
+			}),
+		)
+		.describe("every document actually opened or found in search results and used, most relevant first"),
+	openQuestions: z.array(z.string()).describe("what the user must decide or check, because the documents do not settle it"),
 });
 
 const checkWire = z.object({
@@ -143,6 +178,7 @@ const jsonSchema = (schema: z.ZodType) => {
 export const COLLECT_JSON_SCHEMA = jsonSchema(collectWire);
 export const THREADS_JSON_SCHEMA = jsonSchema(threadsWire);
 export const DRAFT_JSON_SCHEMA = jsonSchema(draftWire);
+export const RESEARCH_JSON_SCHEMA = jsonSchema(researchWire);
 export const CHECK_JSON_SCHEMA = jsonSchema(checkWire);
 export const POST_JSON_SCHEMA = jsonSchema(postWire);
 
@@ -205,6 +241,28 @@ export function parseDraft(raw: unknown): DraftResult {
 	const r = draftWire.safeParse(raw);
 	if (!r.success) return invalid(r.error);
 	return { ok: true, drafts: r.data.drafts.map((d) => ({ ...d, ticketId: parseTicketId(d.ticketId) })) };
+}
+
+const MAX_DOCS = 20;
+
+const toDoc = (d: z.infer<typeof researchWire>["docs"][number]): ResearchDoc => ({
+	title: d.title.trim(),
+	url: d.url?.trim() || null,
+	source: d.source,
+	note: d.note.trim(),
+});
+
+export function parseResearch(raw: unknown): ({ ok: true } & ResearchFindings) | { ok: false; error: string } {
+	const r = researchWire.safeParse(raw);
+	if (!r.success) return invalid(r.error);
+	const w = r.data;
+	if (!w.ok) return { ok: false, error: w.error ?? "research reported failure" };
+	return {
+		ok: true,
+		findings: w.findings.trim(),
+		docs: w.docs.filter((d) => d.title.trim() !== "").slice(0, MAX_DOCS).map(toDoc),
+		openQuestions: w.openQuestions.map((q) => q.trim()).filter((q) => q !== ""),
+	};
 }
 
 export function parseCheck(raw: unknown): CheckResult {

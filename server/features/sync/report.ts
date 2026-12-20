@@ -26,7 +26,7 @@ export function runReport(db: Db, run: SyncRun): string {
 	const lines = [
 		`run ${run.id}: ${run.status}${run.error ? ` (${run.error})` : ""}`,
 		`window: ${iso(run.searchedAfter)} .. ${iso(run.searchedUntil)}`,
-		`wall ${sec(wall)}; collect ${sec(run.collectDurationMs)} ${usd(run.collectCostUsd)}; draft ${sec(run.draftDurationMs)} ${usd(run.draftCostUsd)}`,
+		`wall ${sec(wall)}; collect ${sec(run.collectDurationMs)} ${usd(run.collectCostUsd)}; draft ${sec(run.draftDurationMs)} ${usd(run.draftCostUsd)}; research ${sec(run.researchDurationMs)} ${usd(run.researchCostUsd)}`,
 	];
 	const trace = getRaw(db, run.id) as CollectTrace | null;
 	for (const r of trace?.runs ?? []) {
@@ -36,7 +36,7 @@ export function runReport(db: Db, run: SyncRun): string {
 		);
 	}
 	lines.push(
-		`messages ${run.itemsFound ?? "-"}, tickets created ${run.ticketsCreated ?? "-"}, auto_done ${run.autoDone ?? "-"}, drafted ${run.drafted ?? "-"}`,
+		`messages ${run.itemsFound ?? "-"}, tickets created ${run.ticketsCreated ?? "-"}, auto_done ${run.autoDone ?? "-"}, drafted ${run.drafted ?? "-"}, researched ${run.researched ?? "-"}`,
 	);
 	if (run.breakdown) lines.push("", ...fateTable(run.breakdown));
 	return lines.join("\n");

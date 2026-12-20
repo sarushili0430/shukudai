@@ -10,6 +10,8 @@ import {
 	parseTicketId,
 	ticketKey,
 	transition,
+	type PendingResearch,
+	type Research,
 	type Ticket,
 	type TicketEvent,
 	type TicketId,
@@ -34,6 +36,7 @@ function rowToTicket(r: Row): Ticket {
 		summary: strOrNull(r.summary!),
 		draft: strOrNull(r.draft!),
 		draftAuthor: strOrNull(r.draft_author!) as Ticket["draftAuthor"],
+		research: r.research_json === null ? null : (JSON.parse(str(r.research_json!)) as Research),
 		status: str(r.status!) as TicketStatus,
 		snoozeUntil: numOrNull(r.snooze_until!),
 		sentText: strOrNull(r.sent_text!),
@@ -133,9 +136,15 @@ const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
 	summary: "summary",
 	draft: "draft",
 	draftAuthor: "draft_author",
+	research: "research_json",
 	sentText: "sent_text",
 	sentTs: "sent_ts",
 	sendMismatch: "send_mismatch",
+};
+
+const column = (key: keyof TicketPatch, v: unknown): SQLInputValue => {
+	if (key === "research") return v === null ? null : JSON.stringify(v);
+	return (typeof v === "boolean" ? Number(v) : v) as SQLInputValue;
 };
 
 export type ApplyResult =
@@ -157,7 +166,7 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 	}
 	const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as [keyof TicketPatch, unknown][];
 	const sets = entries.map(([k]) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
-	const values = entries.map(([, v]) => (typeof v === "boolean" ? Number(v) : v) as SQLInputValue);
+	const values = entries.map(([k, v]) => column(k, v));
 	const res = db
 		.prepare(`UPDATE tickets SET ${sets}, updated_at = ? WHERE id = ? AND status = ?`)
 		.run(...values, now, id, current.status);
@@ -180,4 +189,25 @@ export function updateContext(db: Db, id: TicketId, context: SlackMessage[], now
 	db.prepare(
 		`UPDATE tickets SET context_json = ?, updated_at = ? WHERE id = ? AND status IN (${SYNC_OWNED.map(() => "?").join(",")})`,
 	).run(JSON.stringify(context), now, id, ...SYNC_OWNED);
+}
+
+export function ticketsAwaitingResearch(db: Db, limit: number): { ticket: Ticket; pending: PendingResearch }[] {
+	return db
+		.prepare(
+			`SELECT * FROM tickets WHERE json_extract(research_json, '$.status') = 'pending' AND status IN ('open', 'snoozed')
+			ORDER BY received_at LIMIT ?`,
+		)
+		.all(limit)
+		.map(rowToTicket)
+		.map((ticket) => ({ ticket, pending: ticket.research as PendingResearch }));
+}
+
+export function finishResearch(db: Db, id: TicketId, research: Research, now: number): boolean {
+	const res = db
+		.prepare(
+			`UPDATE tickets SET research_json = ?, updated_at = ?
+			WHERE id = ? AND json_extract(research_json, '$.status') = 'pending'`,
+		)
+		.run(JSON.stringify(research), now, id);
+	return res.changes === 1;
 }

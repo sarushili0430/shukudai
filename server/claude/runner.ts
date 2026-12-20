@@ -1,25 +1,30 @@
 // The only place that spawns claude -p.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TicketId } from "../features/tickets/ticket.ts";
+import { DENIED_BUILTINS, keepSeenUrls, sourcesUsed, type ToolCall } from "./research-tools.ts";
 import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 import {
 	CHECK_JSON_SCHEMA,
 	COLLECT_JSON_SCHEMA,
 	DRAFT_JSON_SCHEMA,
 	POST_JSON_SCHEMA,
+	RESEARCH_JSON_SCHEMA,
 	THREADS_JSON_SCHEMA,
 	parseCheck,
 	parseCollect,
 	parseDraft,
 	parsePost,
+	parseResearch,
 	parseThreads,
 	type CheckResult,
 	type CollectResult,
 	type ConversationRequest,
 	type DraftResult,
 	type PostResult,
+	type ResearchResult,
 	type ThreadsResult,
 } from "./schemas.ts";
 
@@ -35,6 +40,17 @@ type DraftTicket = {
 	context: SlackMessage[];
 };
 type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
+
+type ResearchInput = {
+	question: string;
+	channelName: string;
+	channelKind: ChannelKind;
+	authorName: string;
+	triggerTs: SlackTs;
+	myUserId: UserId;
+	context: SlackMessage[];
+	today: string;
+};
 
 type CheckInput = { myUserId: UserId; channelId: ChannelId; threadTs: SlackTs | null; triggerTs: SlackTs };
 
@@ -53,6 +69,7 @@ export interface ClaudeRunner {
 	// Reads the conversations of new candidates only.
 	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
+	research(input: ResearchInput): Promise<Run<ResearchResult>>;
 	// Reads the reply conversation. Has no tool that writes.
 	check(input: CheckInput): Promise<Run<CheckResult>>;
 	// Posts the text. Has no tool that reads, and its input holds nothing read from Slack.
@@ -63,6 +80,7 @@ const SLACK = "mcp__claude_ai_Slack__";
 const SEARCH_TOOLS = [`${SLACK}slack_search_public_and_private`];
 const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
+const GATE = join(import.meta.dirname, "research-gate.ts");
 
 type Measured = { costUsd: number; durationMs: number; usage: Usage };
 type ClaudeOutput = ({ ok: true; structured: unknown } | { ok: false; error: string }) & Measured;
@@ -105,16 +123,35 @@ type RealRunnerOptions = {
 	cwd: string;
 	promptsDir: string;
 	// collect covers the search and threads runs, send the check and post runs.
-	models: { collect: string; draft: string; send: string };
+	models: { collect: string; draft: string; research: string; send: string };
 	timeoutMs: number;
 };
 
-type Invocation = { prompt: string; model: string; schema: object; allowedTools: string[]; noMcp: boolean };
+type Invocation = {
+	prompt: string;
+	model: string;
+	schema: object;
+	allowedTools: string[];
+	disallowedTools?: string[];
+	// --setting-sources "" still applies --settings.
+	settings?: string;
+	noMcp: boolean;
+};
+
+const gateSettings = (allowedLog: string, callLog: string) => {
+	const command = [process.execPath, GATE, allowedLog, callLog].map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
+	const hook = [{ matcher: "*", hooks: [{ type: "command", command }] }];
+	return JSON.stringify({ hooks: { PreToolUse: hook, PostToolUse: hook } });
+};
+
+const readLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
 
 function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOutput> {
 	// The prompt must come before --allowedTools, or the CLI reads it as a tool name.
 	const args = ["-p", inv.prompt];
 	if (inv.allowedTools.length > 0) args.push("--allowedTools", inv.allowedTools.join(","));
+	if (inv.disallowedTools?.length) args.push("--disallowedTools", inv.disallowedTools.join(","));
+	if (inv.settings) args.push("--settings", inv.settings);
 	// Draft gets no MCP servers at all, so Slack is absent rather than merely denied.
 	if (inv.noMcp) args.push("--strict-mcp-config");
 	args.push(
@@ -217,6 +254,33 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 				},
 				parseDraft,
 			),
+		research: async (input) => {
+			const dir = mkdtempSync(join(tmpdir(), "shukudai-research-"));
+			const allowedLog = join(dir, "allowed.log");
+			const callLog = join(dir, "calls.log");
+			try {
+				const out = await run(
+					opts,
+					{
+						prompt: render(opts, "research", { INPUT_JSON: json(input) }),
+						model: opts.models.research,
+						schema: RESEARCH_JSON_SCHEMA,
+						allowedTools: [],
+						disallowedTools: DENIED_BUILTINS,
+						settings: gateSettings(allowedLog, callLog),
+						noMcp: false,
+					},
+					parseResearch,
+				);
+				const { result } = out;
+				if (!result.ok) return { ...out, result };
+				const searched = sourcesUsed(readLines(allowedLog));
+				const calls = readLines(callLog).map((line) => JSON.parse(line) as ToolCall);
+				return { ...out, result: { ...result, docs: keepSeenUrls(result.docs, calls, input.context.map((m) => m.text)), searched } };
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
 		check: (input) =>
 			run(
 				opts,

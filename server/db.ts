@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 	summary TEXT,
 	draft TEXT,
 	draft_author ${DRAFT_AUTHOR},
+	research_json TEXT,
 	status TEXT NOT NULL CHECK (status IN (${sqlList(TICKET_STATUSES)})),
 	snooze_until INTEGER,
 	sent_text TEXT,
@@ -73,6 +74,9 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 	collect_duration_ms INTEGER,
 	draft_cost_usd REAL,
 	draft_duration_ms INTEGER,
+	researched INTEGER,
+	research_cost_usd REAL,
+	research_duration_ms INTEGER,
 	breakdown_json TEXT,
 	pid INTEGER
 );
@@ -87,8 +91,12 @@ CREATE TABLE IF NOT EXISTS sync_run_raw (
 // Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves an existing table as it was.
 const ADDED_COLUMNS = [
 	["tickets", "draft_author", DRAFT_AUTHOR],
+	["tickets", "research_json", "TEXT"],
 	["sync_runs", "breakdown_json", "TEXT"],
 	["sync_runs", "pid", "INTEGER"],
+	["sync_runs", "researched", "INTEGER"],
+	["sync_runs", "research_cost_usd", "REAL"],
+	["sync_runs", "research_duration_ms", "INTEGER"],
 ] as const;
 
 function addMissingColumns(db: Db): void {

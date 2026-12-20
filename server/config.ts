@@ -16,6 +16,8 @@ const envSchema = z.object({
 	SHUKUDAI_MODEL_COLLECT: z.string().default("haiku"),
 	SHUKUDAI_MODEL_DRAFT: z.string().optional(),
 	SHUKUDAI_MODEL_SEND: z.string().optional(),
+	SHUKUDAI_MODEL_RESEARCH: z.string().optional(),
+	SHUKUDAI_RESEARCH_PER_SYNC: z.coerce.number().int().min(0).default(3),
 	SHUKUDAI_INTERVAL_MIN: z.coerce.number().positive().default(10),
 	SHUKUDAI_CLAUDE_BIN: z.string().default(join(homedir(), ".local", "bin", "claude")),
 	SHUKUDAI_CLAUDE_TIMEOUT_MIN: z.coerce.number().positive().default(10),
@@ -34,6 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 		dbPath: e.SHUKUDAI_DB ?? (fake ? ":memory:" : join(e.SHUKUDAI_HOME, "shukudai.db")),
 		intervalMs: e.SHUKUDAI_INTERVAL_MIN * 60_000,
 		syncTimeoutMs: e.SHUKUDAI_SYNC_TIMEOUT_MIN * 60_000,
+		researchPerSync: e.SHUKUDAI_RESEARCH_PER_SYNC,
 		staticRoot: join(REPO, "web", "dist"),
 		claude: {
 			bin: e.SHUKUDAI_CLAUDE_BIN,
@@ -43,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 			models: {
 				collect: e.SHUKUDAI_MODEL_COLLECT,
 				draft: e.SHUKUDAI_MODEL_DRAFT ?? e.SHUKUDAI_MODEL,
+				research: e.SHUKUDAI_MODEL_RESEARCH ?? e.SHUKUDAI_MODEL,
 				send: e.SHUKUDAI_MODEL_SEND ?? e.SHUKUDAI_MODEL,
 			},
 			timeoutMs: e.SHUKUDAI_CLAUDE_TIMEOUT_MIN * 60_000,

@@ -3,12 +3,15 @@ import type { Db } from "../../db.ts";
 import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
 import { collect } from "./collect.ts";
 import { draftPending } from "./draft.ts";
+import { researchPending } from "./research.ts";
 import {
 	failRun,
+	finishRun,
 	recordCollectFailure,
 	recordCollectSuccess,
 	recordDraft,
 	recordRaw,
+	recordResearch,
 	recordSnoozesExpired,
 	startSyncRun,
 	syncLockHolder,
@@ -16,7 +19,7 @@ import {
 import { breakdown } from "./unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
 
-type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number };
+type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number; researchPerSync: number };
 type SyncOutcome =
 	| { kind: "done"; runId: number; ok: boolean; error: string | null }
 	| { kind: "busy"; heldBy: { runId: number; pid: number | null; startedAt: number } };
@@ -50,7 +53,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
 	}
 }
 
-async function collectAndDraft({ db, runner, now }: SyncDeps, runId: number, window: SearchWindow): Promise<SyncOutcome> {
+async function collectAndDraft({ db, runner, now, researchPerSync }: SyncDeps, runId: number, window: SearchWindow): Promise<SyncOutcome> {
 	const collected = await collect(db, runner, window, now);
 	recordRaw(db, runId, collected.trace);
 	if (!collected.ok) {
@@ -68,7 +71,9 @@ async function collectAndDraft({ db, runner, now }: SyncDeps, runId: number, win
 	});
 
 	const draft = await draftPending(db, runner, collected.myUserId, now);
-	recordDraft(db, runId, now(), draft);
+	recordDraft(db, runId, draft);
+	recordResearch(db, runId, await researchPending(db, runner, collected.myUserId, now, researchPerSync));
+	finishRun(db, runId, now());
 	return { kind: "done", runId, ok: true, error: draft.error };
 }
 

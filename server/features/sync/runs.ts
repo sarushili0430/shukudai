@@ -22,6 +22,9 @@ export type SyncRun = {
 	collectDurationMs: number | null;
 	draftCostUsd: number | null;
 	draftDurationMs: number | null;
+	researched: number | null;
+	researchCostUsd: number | null;
+	researchDurationMs: number | null;
 	breakdown: Breakdown | null;
 	pid: number | null;
 };
@@ -44,6 +47,9 @@ function rowToRun(r: Row): SyncRun {
 		collectDurationMs: numOrNull(r.collect_duration_ms!),
 		draftCostUsd: numOrNull(r.draft_cost_usd!),
 		draftDurationMs: numOrNull(r.draft_duration_ms!),
+		researched: numOrNull(r.researched!),
+		researchCostUsd: numOrNull(r.research_cost_usd!),
+		researchDurationMs: numOrNull(r.research_duration_ms!),
 		breakdown: r.breakdown_json === null ? null : (JSON.parse(str(r.breakdown_json!)) as Breakdown),
 		pid: numOrNull(r.pid!),
 	};
@@ -149,15 +155,27 @@ export function getRaw(db: Db, runId: number): unknown {
 	return row ? JSON.parse(str(row.raw_json!)) : null;
 }
 
-export function recordDraft(
-	db: Db,
-	runId: number,
-	now: number,
-	r: { drafted: number; cost: number; ms: number; error: string | null },
-): void {
-	db.prepare(
-		`UPDATE sync_runs SET finished_at = ?, drafted = ?, draft_cost_usd = ?, draft_duration_ms = ?, error = ? WHERE id = ?`,
-	).run(now, r.drafted, r.cost, r.ms, r.error, runId);
+export function recordDraft(db: Db, runId: number, r: { drafted: number; cost: number; ms: number; error: string | null }): void {
+	db.prepare(`UPDATE sync_runs SET drafted = ?, draft_cost_usd = ?, draft_duration_ms = ?, error = ? WHERE id = ?`).run(
+		r.drafted,
+		r.cost,
+		r.ms,
+		r.error,
+		runId,
+	);
+}
+
+export function recordResearch(db: Db, runId: number, r: { researched: number; cost: number; ms: number }): void {
+	db.prepare("UPDATE sync_runs SET researched = ?, research_cost_usd = ?, research_duration_ms = ? WHERE id = ?").run(
+		r.researched,
+		r.cost,
+		r.ms,
+		runId,
+	);
+}
+
+export function finishRun(db: Db, runId: number, now: number): void {
+	db.prepare("UPDATE sync_runs SET finished_at = ? WHERE id = ?").run(now, runId);
 }
 
 function lastSearchedUntil(db: Db): number | null {
