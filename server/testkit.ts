@@ -1,5 +1,7 @@
+import { createApp } from "./app.ts";
 import { createFakeRunner, type FakeControls, type FakeMessage, type FakeSlack } from "./claude/fake.ts";
 import { openDb } from "./db.ts";
+import { createSyncer } from "./features/sync/sync.ts";
 import { ticketsWithStatus } from "./features/tickets/store.ts";
 import { TICKET_STATUSES, type Ticket } from "./features/tickets/ticket.ts";
 import { parseChannelId, parseSlackTs, parseUserId, type SlackTs } from "./slack.ts";
@@ -61,4 +63,19 @@ export function harness(controls: Partial<FakeControls> = {}) {
 		reply,
 		all,
 	};
+}
+
+// The HTTP app over a harness, and a POST to it with a JSON body, as the page sends one.
+export function testApp(h: ReturnType<typeof harness>) {
+	const app = createApp({
+		...h.deps,
+		syncer: createSyncer(h.deps),
+		allowedHosts: ["localhost"],
+		staticRoot: null,
+		mode: "fake",
+		intervalMs: 600_000,
+	});
+	const post = (path: string, json: unknown = {}) =>
+		app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(json) });
+	return { app, post };
 }

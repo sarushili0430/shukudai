@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { TICKET_KINDS, TICKET_STATUSES } from "./features/tickets/ticket.ts";
+import { TODO_STATUSES } from "./features/todos/todo.ts";
 import { CHANNEL_KINDS, parseUserId, type UserId } from "./slack.ts";
 
 export type Db = DatabaseSync;
@@ -37,6 +38,18 @@ CREATE TABLE IF NOT EXISTS tickets (
 	CHECK (status <> 'sent' OR sent_ts IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status);
+
+-- Todos I write down myself. Added after the first release, so an existing database gains the table on its next start.
+CREATE TABLE IF NOT EXISTS todos (
+	id TEXT PRIMARY KEY,
+	title TEXT NOT NULL CHECK (title <> ''),
+	status TEXT NOT NULL CHECK (status IN (${sqlList(TODO_STATUSES)})),
+	snooze_until INTEGER,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	CHECK ((status = 'snoozed') = (snooze_until IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS todos_status ON todos (status);
 
 CREATE TABLE IF NOT EXISTS sync_runs (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -199,7 +199,7 @@ kbd {
 .side {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: auto auto minmax(0, 1fr) auto;
+	grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 	min-width: 0;
 	min-height: 0;
 	border-right: 1px solid var(--line);
@@ -302,6 +302,50 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
+/* A todo to write down, at the top of the list it joins. */
+.add-todo {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 10px 10px 0;
+	padding: 0 8px 0 10px;
+	border-radius: 9px;
+	background: var(--paper);
+	box-shadow: 0 0 0 1px var(--line);
+	color: var(--ink-3);
+}
+
+.add-todo:focus-within {
+	box-shadow: 0 0 0 1.5px var(--ink);
+	color: var(--ink);
+}
+
+.add-todo input {
+	flex: 1;
+	min-width: 0;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	font-size: 13px;
+}
+
+.add-todo input:focus-visible {
+	outline: none;
+}
+
+.add-todo input::placeholder {
+	color: var(--ink-3);
+}
+
+/* The key hint only while the field is empty and waiting. */
+.add-todo:focus-within kbd,
+.add-todo input:not(:placeholder-shown) + kbd {
+	visibility: hidden;
+}
+
 .list {
 	padding: 2px 8px 24px;
 	overflow-y: auto;
@@ -388,6 +432,36 @@ kbd {
 	flex-shrink: 1000;
 	color: var(--ink-3);
 	font-size: 12px;
+}
+
+/* Where an item came from. A Slack message is grey like the place beside it; a todo is in ink, as I wrote it. */
+.source {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 5px;
+}
+
+.source.slack {
+	color: var(--ink-3);
+}
+
+.source.manual {
+	color: var(--ink);
+}
+
+.row-head .source {
+	align-self: center;
+	margin-right: -2px;
+}
+
+.row-head .source .icon {
+	width: 14px;
+	height: 14px;
+}
+
+.source-label {
+	font-weight: 600;
 }
 
 .row-head .age,
@@ -984,6 +1058,10 @@ textarea:disabled {
 	margin: 0;
 	padding: 14px 18px;
 	color: var(--ink-2);
+}
+
+.verdict > .draft-actions:first-child {
+	border-top: 0;
 }
 
 .verdict strong {

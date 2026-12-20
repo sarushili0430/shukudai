@@ -1,5 +1,7 @@
 import type { SyncHealth } from "../../server/features/sync/routes.ts";
-import type { SnoozePreset, Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
+import type { Ticket, TicketId } from "../../server/features/tickets/ticket.ts";
+import type { Todo, TodoId } from "../../server/features/todos/todo.ts";
+import type { SnoozePreset } from "../../server/snooze.ts";
 
 export type { SnoozePreset, Ticket };
 export type Status = SyncHealth & { myUserId: string | null; mode: "real" | "fake"; intervalMs: number };
@@ -40,8 +42,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 	return (await res.json()) as T;
 }
 
-// Every write answers with the ticket as the server now holds it.
+// Every write answers with the ticket or todo as the server now holds it.
 type Changed = { ticket: Ticket };
+type ChangedTodo = { todo: Todo };
 
 export const api = {
 	tickets: () => call<{ tickets: Ticket[] }>("GET", "/api/tickets").then((r) => r.tickets),
@@ -52,6 +55,11 @@ export const api = {
 	snooze: (id: TicketId, preset: SnoozePreset) => call<Changed>("POST", `/api/tickets/${id}/snooze`, { preset }),
 	dismiss: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/dismiss`, {}),
 	reopen: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/reopen`, {}),
+	todos: () => call<{ todos: Todo[] }>("GET", "/api/todos").then((r) => r.todos),
+	addTodo: (title: string) => call<ChangedTodo>("POST", "/api/todos", { title }),
+	snoozeTodo: (id: TodoId, preset: SnoozePreset) => call<ChangedTodo>("POST", `/api/todos/${id}/snooze`, { preset }),
+	doneTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/done`, {}),
+	reopenTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/reopen`, {}),
 };
 
 // The one place a failed request becomes words on the screen.

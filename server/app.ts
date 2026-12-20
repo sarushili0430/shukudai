@@ -6,6 +6,7 @@ import { sendRoutes } from "./features/send/routes.ts";
 import { syncRoutes } from "./features/sync/routes.ts";
 import type { Syncer } from "./features/sync/sync.ts";
 import { ticketRoutes } from "./features/tickets/routes.ts";
+import { todoRoutes } from "./features/todos/routes.ts";
 
 type AppDeps = {
 	db: Db;
@@ -38,6 +39,7 @@ export function createApp(deps: AppDeps) {
 	app.route("/", ticketRoutes(deps));
 	app.route("/", sendRoutes(deps));
 	app.route("/", syncRoutes(deps));
+	app.route("/", todoRoutes(deps));
 
 	if (deps.staticRoot) {
 		app.use("/*", serveStatic({ root: deps.staticRoot }));

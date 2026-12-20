@@ -2,7 +2,7 @@
 
 Every little thing is a task. Shukudai handles everything.
 
-宿題（shukudai）は、Slack で自分が返信していないメンションと DM を 10 分おきに集め、返信案付きのチケットにする個人用アプリです。チケットは Mac の localhost の画面に並び、返信案を直して送信できます。
+宿題（shukudai）は、Slack で自分が返信していないメンションと DM を 10 分おきに集め、返信案付きのチケットにする個人用アプリです。チケットは Mac の localhost の画面に並び、返信案を直して送信できます。自分の ToDo も一覧の上の入力欄（`C` キー）から足せて、Slack のチケットと同じ一覧に並びます。
 
 Slack には Claude Code の `claude -p` と claude.ai の Slack コネクターだけを使って触れます。Slack アプリや Slack のトークンは要りません。
 

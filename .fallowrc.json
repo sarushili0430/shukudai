@@ -6,6 +6,7 @@
       { "name": "tickets", "patterns": ["server/features/tickets/**"] },
       { "name": "send", "patterns": ["server/features/send/**"] },
       { "name": "sync", "patterns": ["server/features/sync/**"] },
+      { "name": "todos", "patterns": ["server/features/todos/**"] },
       { "name": "server", "patterns": ["server/**"] },
       { "name": "ui", "patterns": ["web/src/ui/**"] },
       { "name": "inbox", "patterns": ["web/src/features/inbox/**"] },
@@ -17,10 +18,11 @@
       { "from": "tickets", "allow": ["server"] },
       { "from": "send", "allow": ["server", "tickets"] },
       { "from": "sync", "allow": ["server", "tickets"] },
+      { "from": "todos", "allow": ["server"] },
       { "from": "ui", "allow": [] },
-      { "from": "inbox", "allow": ["ui", "web", "tickets", "server"] },
+      { "from": "inbox", "allow": ["ui", "web", "tickets", "todos", "server"] },
       { "from": "shortcuts", "allow": ["ui", "inbox"] },
-      { "from": "reader", "allow": ["ui", "web", "inbox", "shortcuts", "tickets", "server"] }
+      { "from": "reader", "allow": ["ui", "web", "inbox", "shortcuts", "tickets", "todos", "server"] }
     ]
   }
 }
