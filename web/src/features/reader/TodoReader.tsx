@@ -30,14 +30,12 @@ export function TodoReader(props: Props) {
 					<p className="where">
 						<SourceMark source={t.source} labelled />
 						{service && <ServiceMark service={service} labelled />}
-					</p>
-					<h2 className="title">{t.title}</h2>
-					<p className="from">
-						<span>{clock(t.createdAt, now)} に追加</span>
 						{!done && <Age item={t} now={now} suffix="経過" />}
 					</p>
+					<h2 className="title">{t.title}</h2>
+					<p className="from">{clock(t.createdAt, now)} に追加</p>
 				</header>
-				<div className="verdict">
+				<div className="todo-actions">
 					{done ? (
 						<p>
 							<IconCheck />

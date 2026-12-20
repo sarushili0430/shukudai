@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { tsToMs, type SlackMessage } from "../../../../server/slack.ts";
 import type { Ticket } from "../../api.ts";
-import { IconBubble, IconFold } from "../../ui/icons.tsx";
+import { IconBubble, IconDown } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 import { serviceFor } from "../../ui/services.ts";
 import { MENTION_ME, slackParts } from "../../ui/slackText.ts";
@@ -33,7 +33,7 @@ export function Thread({ ticket: t, me, now }: { ticket: Ticket; me: string | nu
 					<summary>
 						<IconBubble />
 						前のやり取り {earlier.length}件
-						<IconFold />
+						<IconDown />
 					</summary>
 					<ol>{earlier.map(message)}</ol>
 				</details>
