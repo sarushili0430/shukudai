@@ -17,10 +17,9 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 ## 使い方
 
 1. `scripts/start.sh` を実行します。Node.js、pnpm、`claude` があるかを確かめ、`pnpm install` とビルドをしてからサーバーを起動し、http://127.0.0.1:4870 をブラウザで開きます。起動直後に 1 回同期し、初回は過去 3 日分を検索します。`Ctrl-C` で止まります。
-2. 常駐させるときは `scripts/install-launchd.sh` を実行します。止めるときは `scripts/uninstall-launchd.sh` を実行します。常駐中に `scripts/start.sh` を実行すると、ブラウザを開くだけです。
-3. Mac のアプリとして開くときは `scripts/install-mac-app.sh` を実行します。`~/Applications/宿題.app` が入り、Launchpad や Spotlight（「宿題」）から開けます。アプリは常駐中のサーバーを表示するウィンドウで、サーバーが止まっていれば launchd で起こします。ウィンドウを閉じても同期は続き、Dock のアイコンで戻れます。Slack や Notion へのリンクはいつものブラウザで開きます。Xcode（`swiftc`）が要ります。
+2. Mac のアプリとして使うときは `scripts/install-mac-app.sh` を実行します。`pnpm install` とビルドをしてから `~/Applications/宿題.app` を入れ、Launchpad や Spotlight（「宿題」）から開けるようにします。アプリを開くとサーバーも起動してすぐ同期し、アプリを終了（`⌘Q`）するとサーバーも止まります。アプリが落ちたときもサーバーは一緒に止まります。ウィンドウを閉じるだけなら同期は続き、Dock のアイコンで戻れます。送信の途中で止まった返信は、次に開いたときに送り終えます。Slack や Notion へのリンクはいつものブラウザで開きます。Xcode（`swiftc`）が要ります。アプリはこのチェックアウトとそのときの `node` を使うので、どちらかを移したらもう一度実行します。アプリが開いている間に `scripts/start.sh` を実行すると、ブラウザを開くだけです。
 
-本物の Slack に触れずに画面を試すときは、`scripts/start.sh --fake` を実行します。テスト用の架空のチケットが http://127.0.0.1:4871 に表示されます。常駐中のサーバーとはポートが別なので、並べて動かせます。ブラウザを開きたくないときは `--no-open` を付けます。
+本物の Slack に触れずに画面を試すときは、`scripts/start.sh --fake` を実行します。テスト用の架空のチケットが http://127.0.0.1:4871 に表示されます。アプリのサーバーとはポートが別なので、並べて動かせます。ブラウザを開きたくないときは `--no-open` を付けます。
 
 ### 一覧と返信
 
@@ -32,7 +31,7 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 ## 開発と更新
 
 - `pnpm lint` は [fallow](https://fallow.tools/docs/) で、未使用のコード、重複、feature 間の import のルール（`.fallowrc.json`）を確かめます。CI は PR と main への push のたびに lint、typecheck、test、build を実行します。
-- 常駐中のサーバーを main の最新に更新するときは、`scripts/install-launchd.sh` を実行したチェックアウトで `scripts/deploy.sh` を実行します。その commit の CI が通っていないときは何もしません。
+- main の最新に更新するときは、`scripts/install-mac-app.sh` を実行したチェックアウトで `scripts/deploy.sh` を実行します。その commit の CI が通っていないときは何もしません。アプリが開いていれば、サーバーは新しいコードで起動し直します。`mac/` が変わったときは `scripts/install-mac-app.sh` も実行します。
 
 ## 設定
 

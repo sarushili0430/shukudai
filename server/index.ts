@@ -51,3 +51,9 @@ reconcileSending(db, runner, now)
 	.catch((err) => console.error("reconcile failed", err))
 	.finally(kick);
 setInterval(kick, config.intervalMs);
+
+// 宿題.app runs the server with a pipe on stdin, in its own process group. The pipe closes when the app quits or crashes;
+// stopping the whole process group then takes any claude run down with the server.
+if (config.exitWithStdin) {
+	process.stdin.on("end", () => process.kill(-process.pid, "SIGTERM")).resume();
+}

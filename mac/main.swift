@@ -1,15 +1,24 @@
-// 宿題.app: a window onto the shukudai server that launchd keeps running.
-// Closing the window only hides it, so syncing goes on; the Dock icon brings it back.
+// 宿題.app: starts the shukudai server when it opens and stops it when it quits, so nothing syncs while the app is closed.
+// Closing the window only hides it, so syncing goes on until ⌘Q; the Dock icon brings it back.
 // Links that leave the server open in the default browser.
 import AppKit
 import WebKit
 
-let serverURL = URL(string: "http://127.0.0.1:4870/")!
-let launchdLabel = "com.shukudai.server"
+let environment = ProcessInfo.processInfo.environment
+let port = environment["SHUKUDAI_PORT"] ?? "4870"
+let serverURL = URL(string: "http://127.0.0.1:\(port)/")!
+// scripts/install-mac-app.sh writes these into Info.plist.
+let repo = Bundle.main.object(forInfoDictionaryKey: "ShukudaiRepo") as! String
+let node = Bundle.main.object(forInfoDictionaryKey: "ShukudaiNode") as! String
+let logs = (environment["SHUKUDAI_HOME"] ?? NSString(string: "~/.shukudai").expandingTildeInPath) + "/logs"
+// A server that dies sooner than this after starting is broken, not restarted by deploy: show the error instead of looping.
+let minUptime: TimeInterval = 10
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
 	private var window: NSWindow!
 	private var webView: WKWebView!
+	private var server: Process?
+	private var serverStarted = Date.distantPast
 
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		NSApp.mainMenu = makeMainMenu()
@@ -52,24 +61,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 	private func openWhenServerAnswers() {
 		showMessage("宿題を開いています…")
 		Task {
-			if await serverAnswers() {
-				webView.load(URLRequest(url: serverURL))
-				return
+			if server == nil {
+				let occupied = await serverAnswers()
+				// Another call may have started the server while this one waited.
+				if server == nil {
+					if occupied {
+						showMessage("ポート \(port) で別の宿題サーバーが動いています", detail: "止めてから、もう一度試してください。", retry: true)
+						return
+					}
+					startServer()
+				}
 			}
-			kickstartServer()
 			for _ in 0..<30 {
-				try? await Task.sleep(for: .seconds(1))
+				guard server != nil else { return }
 				if await serverAnswers() {
 					webView.load(URLRequest(url: serverURL))
 					return
 				}
+				try? await Task.sleep(for: .seconds(1))
 			}
+			showMessage("サーバーが応答しません", detail: "ログは \(logs) にあります。", retry: true)
+		}
+	}
+
+	// The server's stdin is a pipe this process holds: when the app quits or crashes, the pipe closes and the server
+	// stops itself and its claude runs (SHUKUDAI_EXIT_WITH_STDIN in server/index.ts).
+	private func startServer() {
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: node)
+		process.arguments = ["\(repo)/server/index.ts"]
+		process.currentDirectoryURL = URL(fileURLWithPath: repo)
+		var env = environment
+		env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+		env["SHUKUDAI_EXIT_WITH_STDIN"] = "1"
+		process.environment = env
+		process.standardInput = Pipe()
+		process.standardOutput = appendingLog("server.log")
+		process.standardError = appendingLog("server.err.log")
+		process.terminationHandler = { exited in
+			Task { @MainActor in self.serverExited(exited) }
+		}
+		do {
+			try process.run()
+		} catch {
+			showMessage("サーバーを起動できません", detail: "\(node): \(error.localizedDescription)", retry: true)
+			return
+		}
+		server = process
+		serverStarted = Date()
+	}
+
+	// scripts/deploy.sh stops the server after updating the checkout; starting it again picks up the new code.
+	private func serverExited(_ exited: Process) {
+		guard exited === server else { return }
+		server = nil
+		if Date().timeIntervalSince(serverStarted) >= minUptime {
+			startServer()
+		} else {
 			showMessage(
-				"サーバーが応答しません",
-				detail: "常駐させていなければ、リポジトリで scripts/install-launchd.sh を実行してください。ログは ~/.shukudai/logs にあります。",
+				"サーバーが起動直後に止まりました",
+				detail: "\(logs)/server.err.log を見てください。",
 				retry: true
 			)
 		}
+	}
+
+	private func appendingLog(_ name: String) -> FileHandle? {
+		let path = "\(logs)/\(name)"
+		try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
+		if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+		let handle = FileHandle(forWritingAtPath: path)
+		handle?.seekToEndOfFile()
+		return handle
 	}
 
 	private func serverAnswers() async -> Bool {
@@ -77,13 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 		request.timeoutInterval = 2
 		guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
 		return (response as? HTTPURLResponse)?.statusCode == 200
-	}
-
-	private func kickstartServer() {
-		let process = Process()
-		process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-		process.arguments = ["kickstart", "gui/\(getuid())/\(launchdLabel)"]
-		try? process.run()
 	}
 
 	private func showMessage(_ title: String, detail: String = "", retry: Bool = false) {
@@ -140,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 		openWhenServerAnswers()
 	}
 
-	// The server restarts on deploy; retry instead of leaving an error page.
+	// The server restarts on deploy; wait for it instead of leaving an error page.
 	func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
 		openWhenServerAnswers()
 	}

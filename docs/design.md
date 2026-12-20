@@ -22,12 +22,13 @@
 ## 全体の形
 
 ```
-launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
+宿題.app ─ Node サーバー 1 プロセス（127.0.0.1 のみ）。アプリが開いている間だけ動く
            ├─ scheduler   10 分おきに sync を 1 本だけ実行（どのプロセスでも実行中なら飛ばす）
            ├─ Hono API    チケットと ToDo の取得・操作、チケットの送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
-宿題.app ─ 上のサーバーを表示するだけの窓。止まっていれば launchctl kickstart で起こし、外へのリンクは既定のブラウザに渡す
+宿題.app ─ 上のサーバーを起動して表示する窓。サーバーの stdin をパイプで持ち、アプリが終わるとサーバーは
+           プロセスグループごと止まる。外へのリンクは既定のブラウザに渡す
 claude -p は 6 種類。どれも ClaudeRunner 経由で呼ぶ
            ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
            ├─ threads     読み取りツールだけ許可。新しい候補の会話だけを読む
@@ -267,8 +268,7 @@ web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選�
 web/src/features/reader/    Reader, TodoReader, Thread, SnoozeDialog
 web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
 prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
-launchd/                    plist のテンプレートと install スクリプト
-mac/                        宿題.app。main.swift（WKWebView でサーバーを表示する窓）と Info.plist。scripts/install-mac-app.sh が
+mac/                        宿題.app。main.swift（サーバーを起動し、WKWebView で表示する窓）と Info.plist。scripts/install-mac-app.sh が
                             assets/icon の画像と合わせてビルドし、~/Applications に入れる
 ```
 
