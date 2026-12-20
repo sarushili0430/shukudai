@@ -2,7 +2,7 @@
 // Nothing here reaches the network.
 import { compareTs, parseSlackTs, type ChannelId, type ChannelKind, type SlackMessage, type SlackTs, type UserId } from "../slack.ts";
 import { NO_USAGE, type ClaudeRunner, type Run } from "./runner.ts";
-import type { DraftOutput } from "./schemas.ts";
+import type { DraftOutput, ResearchResult } from "./schemas.ts";
 
 type FakeChannel = { id: ChannelId; name: string; kind: ChannelKind };
 
@@ -11,7 +11,8 @@ export type FakeMessage = SlackMessage & {
 	threadTs: SlackTs | null;
 	mentionsMe?: boolean;
 	// What the fake draft run answers for a ticket triggered by this message.
-	draftHint?: Omit<DraftOutput, "ticketId">;
+	draftHint?: Omit<DraftOutput, "ticketId" | "research"> & { research?: string };
+	researchHint?: ResearchResult;
 };
 
 export type FakeSlack = { me: UserId; myName: string; channels: FakeChannel[]; messages: FakeMessage[] };
@@ -34,7 +35,7 @@ export type FakeControls = {
 type FakeRunner = ClaudeRunner & {
 	slack: FakeSlack;
 	controls: FakeControls;
-	calls: { collect: number; threads: number; draft: number; check: number; post: number };
+	calls: { collect: number; threads: number; draft: number; research: number; check: number; post: number };
 	// Puts a message into the fake Slack, as if someone wrote it now.
 	append(message: Omit<FakeMessage, "ts">): FakeMessage;
 };
@@ -55,7 +56,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		misroutePost: null,
 		...controls,
 	};
-	const calls = { collect: 0, threads: 0, draft: 0, check: 0, post: 0 };
+	const calls = { collect: 0, threads: 0, draft: 0, research: 0, check: 0, post: 0 };
 	let seq = 0;
 
 	const channel = (id: ChannelId) => {
@@ -137,9 +138,17 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 					kind: hint?.kind ?? ("reply" as const),
 					summary: hint?.summary ?? `${t.authorName}さんからの連絡`,
 					draft: hint?.draft ?? "確認します。少々お待ちください。",
+					research: hint?.research ?? null,
 				};
 			});
 			return ran({ ok: true, drafts });
+		},
+
+		async research(input) {
+			calls.research++;
+			const hint = slack.messages.find((m) => m.ts === input.triggerTs)?.researchHint;
+			const fallback = { findings: `「${input.question}」について調べました。`, docs: [], openQuestions: [] };
+			return ran(hint ?? { ok: true, searched: ["slack"], ...fallback });
 		},
 
 		async check(input) {

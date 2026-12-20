@@ -34,7 +34,7 @@ export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now
 		const ids = new Set(chunk.map((t) => t.id));
 		for (const d of run.result.drafts) {
 			if (!ids.has(d.ticketId)) continue;
-			const event = { type: "drafted", kind: d.kind, summary: d.summary, draft: d.draft } as const;
+			const event = { type: "drafted", kind: d.kind, summary: d.summary, draft: d.draft, research: d.research } as const;
 			if (applyEvent(db, d.ticketId, event, now()).ok) out.drafted++;
 		}
 	}

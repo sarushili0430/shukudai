@@ -10,7 +10,13 @@ const db = openDb(config.dbPath);
 const runner = createRunner(config);
 const now = Date.now;
 
-const syncer = createSyncer({ db, runner, now, syncTimeoutMs: config.syncTimeoutMs });
+const syncer = createSyncer({
+	db,
+	runner,
+	now,
+	syncTimeoutMs: config.syncTimeoutMs,
+	researchPerSync: config.researchPerSync,
+});
 
 const app = createApp({
 	db,

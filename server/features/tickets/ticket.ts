@@ -18,6 +18,24 @@ export const TICKET_STATUSES = [
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+export type ResearchSource = "slack" | "drive" | "gmail" | "calendar" | "github" | "notion";
+
+export type ResearchDoc = { title: string; url: string | null; source: ResearchSource | null; note: string };
+
+export type PendingResearch = { status: "pending"; question: string; attempts: number; lastError: string | null };
+export type Research =
+	| PendingResearch
+	| {
+			status: "done";
+			question: string;
+			findings: string;
+			docs: ResearchDoc[];
+			openQuestions: string[];
+			searched: ResearchSource[];
+			at: number;
+	  }
+	| { status: "failed"; question: string; error: string; at: number };
+
 export type Ticket = {
 	id: TicketId;
 	channelId: ChannelId;
@@ -34,6 +52,7 @@ export type Ticket = {
 	summary: string | null;
 	draft: string | null;
 	draftAuthor: "ai" | "user" | null;
+	research: Research | null;
 	status: TicketStatus;
 	snoozeUntil: number | null;
 	sentText: string | null;
@@ -45,7 +64,7 @@ export type Ticket = {
 };
 
 export type TicketEvent =
-	| { type: "drafted"; kind: TicketKind; summary: string; draft: string }
+	| { type: "drafted"; kind: TicketKind; summary: string; draft: string; research: string | null }
 	| { type: "replied_in_slack" }
 	| { type: "snooze"; until: number }
 	| { type: "snooze_expired" }
@@ -88,6 +107,7 @@ export type TicketPatch = {
 	summary?: string;
 	draft?: string;
 	draftAuthor?: Ticket["draftAuthor"];
+	research?: Research | null;
 	sentText?: string;
 	sentTs?: SlackTs;
 	sendMismatch?: boolean;
@@ -103,7 +123,14 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 	};
 	switch (event.type) {
 		case "drafted":
-			return { ...base, kind: event.kind, summary: event.summary, draft: event.draft, draftAuthor: event.draft ? "ai" : null };
+			return {
+				...base,
+				kind: event.kind,
+				summary: event.summary,
+				draft: event.draft,
+				draftAuthor: event.draft ? "ai" : null,
+				research: researchFor(event),
+			};
 		case "send_started":
 			return { ...base, draft: event.text };
 		case "send_succeeded":
@@ -111,6 +138,12 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 		default:
 			return base;
 	}
+}
+
+function researchFor(e: EventOf<"drafted">): PendingResearch | null {
+	const question = e.research?.trim();
+	if (e.kind !== "action" || !question) return null;
+	return { status: "pending", question, attempts: 0, lastError: null };
 }
 
 // The server rejects a draft or a reply longer than this.

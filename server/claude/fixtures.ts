@@ -78,6 +78,42 @@ export function demoSlack(now: number): FakeSlack {
 				draft: "承知しました。今週中に更新して、終わったらここでお知らせします。",
 			},
 		}),
+		m(PRODUCT, TAKAHASHI, 90, "<@U0FAKEUSER1> 年間プランの割引率、前回の検討で結局どうなったか調べてまとめてもらえますか？金曜の定例で話したいです。", {
+			mentionsMe: true,
+			draftHint: {
+				kind: "action",
+				summary: "年間プランの割引率について、前回の検討結果をまとめる",
+				draft: "承知しました。前回の検討をまとめて、木曜中にここで共有します。",
+				research: "年間プランの割引率について、前回の検討で何が決まったか。決定事項と未決事項、その根拠資料",
+			},
+			researchHint: {
+				ok: true,
+				searched: ["slack", "drive"],
+				findings:
+					"11/28 の料金検討会で、年間プランの割引率は「月額×12 の 15% 引き」で仮決定しています。20% 案も出ましたが、粗利が目標の 40% を下回るため見送られました。\n正式決定は「競合 2 社の改定を見てから」とされ、その後の結論は資料に見当たりません。",
+				docs: [
+					{
+						title: "料金検討会 議事録 2026-11-28",
+						url: "https://docs.google.com/document/d/fake-pricing-minutes/edit",
+						source: "drive",
+						note: "15% 引きで仮決定、20% 案は粗利の理由で見送りと記載",
+					},
+					{
+						title: "#product のスレッド「年間プランどうする？」",
+						url: "https://fake.slack.com/archives/C11PRODUCT/p1764300000000100",
+						source: "slack",
+						note: "競合の改定を待ってから正式決定する、という佐藤さんの発言",
+					},
+					{
+						title: "料金シミュレーション.xlsx",
+						url: "https://docs.google.com/spreadsheets/d/fake-pricing-sim/edit",
+						source: "drive",
+						note: "割引率ごとの粗利試算。15% で 41%、20% で 37%",
+					},
+				],
+				openQuestions: ["競合 2 社の改定は出たか（資料には 12 月以降の記録がない）", "15% のまま正式決定してよいか"],
+			},
+		}),
 		m(DM_TANAKA, TANAKA, 3 * 60, "明日の打ち合わせ、14時からに変更できますか？", {
 			draftHint: {
 				kind: "reply",

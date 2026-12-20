@@ -7,7 +7,13 @@ import { runSync } from "./sync.ts";
 
 const config = loadConfig(process.env);
 const db = openDb(config.dbPath);
-const out = await runSync({ db, runner: createRunner(config), now: Date.now, syncTimeoutMs: config.syncTimeoutMs });
+const out = await runSync({
+	db,
+	runner: createRunner(config),
+	now: Date.now,
+	syncTimeoutMs: config.syncTimeoutMs,
+	researchPerSync: config.researchPerSync,
+});
 if (out.kind === "busy") {
 	const { runId, pid, startedAt } = out.heldBy;
 	console.error(`refused: sync run ${runId} (pid ${pid}) started ${new Date(startedAt).toISOString()} is still in progress`);

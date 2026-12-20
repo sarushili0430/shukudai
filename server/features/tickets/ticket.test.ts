@@ -5,9 +5,9 @@ import { TICKET_STATUSES, nextStatus, replyTarget, transition, type TicketEvent,
 const ts = parseSlackTs;
 
 const EVENTS: Record<string, TicketEvent> = {
-	"drafted(reply)": { type: "drafted", kind: "reply", summary: "s", draft: "d" },
-	"drafted(action)": { type: "drafted", kind: "action", summary: "s", draft: "d" },
-	"drafted(none)": { type: "drafted", kind: "none", summary: "s", draft: "" },
+	"drafted(reply)": { type: "drafted", kind: "reply", summary: "s", draft: "d", research: null },
+	"drafted(action)": { type: "drafted", kind: "action", summary: "s", draft: "d", research: null },
+	"drafted(none)": { type: "drafted", kind: "none", summary: "s", draft: "", research: null },
 	replied_in_slack: { type: "replied_in_slack" },
 	snooze: { type: "snooze", until: 1 },
 	snooze_expired: { type: "snooze_expired" },
@@ -81,5 +81,26 @@ describe("replyTarget", () => {
 	it("answers a DM inline and a threaded message in its thread", () => {
 		expect(replyTarget({ channelId, channelKind: "dm", threadTs: null, triggerTs: ts("10.0") }).threadTs).toBeNull();
 		expect(replyTarget({ channelId, channelKind: "dm", threadTs: ts("5.0"), triggerTs: ts("10.0") }).threadTs).toBe("5.0");
+	});
+});
+
+describe("drafted research", () => {
+	const drafted = (kind: "reply" | "action" | "none", research: string | null) =>
+		transition("drafting", { type: "drafted", kind, summary: "s", draft: "d", research });
+
+	it("queues research for an action ticket the draft step marked", () => {
+		expect(drafted("action", " 前回の結論 ")?.research).toEqual({
+			status: "pending",
+			question: "前回の結論",
+			attempts: 0,
+			lastError: null,
+		});
+	});
+
+	it("queues nothing for a reply, a none, or a blank question", () => {
+		expect(drafted("reply", "調べる")?.research).toBeNull();
+		expect(drafted("none", "調べる")?.research).toBeNull();
+		expect(drafted("action", "  ")?.research).toBeNull();
+		expect(drafted("action", null)?.research).toBeNull();
 	});
 });
