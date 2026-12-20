@@ -1,5 +1,5 @@
 // 宿題.app: starts the shukudai server when it opens and stops it when it quits, so nothing syncs while the app is closed.
-// Closing the window only hides it, so syncing goes on until ⌘Q; the Dock icon brings it back.
+// Closing the window quits the app.
 // Links that leave the server open in the default browser.
 import AppKit
 import WebKit
@@ -14,7 +14,7 @@ let logs = (environment["SHUKUDAI_HOME"] ?? NSString(string: "~/.shukudai").expa
 // A server that dies sooner than this after starting is broken, not restarted by deploy: show the error instead of looping.
 let minUptime: TimeInterval = 10
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
 	private var window: NSWindow!
 	private var webView: WKWebView!
 	private var server: Process?
@@ -37,7 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 		window.title = "宿題"
 		window.contentView = webView
 		window.minSize = NSSize(width: 480, height: 360)
-		window.delegate = self
 		window.center()
 		window.setFrameAutosaveName("Main")
 		window.makeKeyAndOrderFront(nil)
@@ -45,15 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 		openWhenServerAnswers()
 	}
 
-	func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-		window.makeKeyAndOrderFront(nil)
-		return true
-	}
-
-	// ⌘W hides instead of closing, so the list and an unsent draft are still there on reopen.
-	func windowShouldClose(_ sender: NSWindow) -> Bool {
-		window.orderOut(nil)
-		return false
+	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+		true
 	}
 
 	// MARK: Server
