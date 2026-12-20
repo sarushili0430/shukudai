@@ -51,15 +51,6 @@ if ! command -v node >/dev/null || ! node -e 'process.exit(Number(process.versio
 	exit 1
 fi
 
-if command -v pnpm >/dev/null; then
-	PNPM=(pnpm)
-elif command -v corepack >/dev/null; then
-	PNPM=(corepack pnpm)
-else
-	echo "pnpm is required: run 'corepack enable pnpm' or 'npm install -g pnpm'" >&2
-	exit 1
-fi
-
 if [[ $MODE == real ]]; then
 	CLAUDE_BIN="${SHUKUDAI_CLAUDE_BIN:-$HOME/.local/bin/claude}"
 	if [[ ! -x "$CLAUDE_BIN" ]]; then
@@ -68,8 +59,8 @@ if [[ $MODE == real ]]; then
 	fi
 fi
 
-"${PNPM[@]}" install --frozen-lockfile
-"${PNPM[@]}" build
+scripts/pnpm.sh install --frozen-lockfile
+scripts/pnpm.sh build
 
 # Opens the browser once the server answers; gives up after 30 seconds.
 (

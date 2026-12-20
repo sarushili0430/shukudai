@@ -33,7 +33,7 @@ if [[ $DRY_RUN == 1 ]]; then
 fi
 
 mkdir -p "$HOME/.shukudai/logs"
-(cd "$REPO" && pnpm build)
+(cd "$REPO" && scripts/pnpm.sh build)
 
 DOMAIN="gui/$(id -u)"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
