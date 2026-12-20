@@ -6,13 +6,19 @@ set -euo pipefail
 LABEL=com.shukudai.server
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 TEMPLATE="$REPO/launchd/$LABEL.plist.template"
+cd "$REPO" # so nodenv reads .node-version
 NODE="${SHUKUDAI_NODE:-$(command -v node)}"
+# A nodenv shim picks its version from the directory it runs in; launchd should run the real binary.
+if command -v nodenv >/dev/null && [[ "$NODE" == "$(nodenv root)/shims/"* ]]; then
+	NODE="$(nodenv which node)"
+fi
 
 DRY_RUN=0
 if [[ "${1:-}" == "--dry-run" ]]; then DRY_RUN=1; fi
 
 if ! "$NODE" -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; then
 	echo "node 26 or newer is required (found $("$NODE" --version) at $NODE)" >&2
+	if command -v nodenv >/dev/null; then echo "with nodenv: nodenv install $(cat .node-version)" >&2; fi
 	exit 1
 fi
 

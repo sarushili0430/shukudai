@@ -48,6 +48,7 @@ fi
 
 if ! command -v node >/dev/null || ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 26 ? 0 : 1)'; then
 	echo "node 26 or newer is required (found $(node --version 2>/dev/null || echo none))" >&2
+	if command -v nodenv >/dev/null; then echo "with nodenv: nodenv install $(cat .node-version)" >&2; fi
 	exit 1
 fi
 
