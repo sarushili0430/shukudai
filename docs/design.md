@@ -27,10 +27,11 @@ launchd ─ Node サーバー 1 プロセス（127.0.0.1 のみ）
            ├─ Hono API    チケットと ToDo の取得・操作、チケットの送信
            ├─ 静的配信     web/ のビルド結果
            └─ SQLite      node:sqlite
-claude -p は 5 種類。どれも ClaudeRunner 経由で呼ぶ
+claude -p は 6 種類。どれも ClaudeRunner 経由で呼ぶ
            ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
            ├─ threads     読み取りツールだけ許可。新しい候補の会話だけを読む
-           ├─ draft       ツールなし。仕分け・要約・返信案を返す
+           ├─ draft       ツールなし。仕分け・要約・返信案と、調べることを返す
+           ├─ research    フックがコネクターの読み取りツールだけを通す。調査タスクを下調べする
            ├─ check       読み取りツールだけ許可。送信前に自分の投稿を探す
            └─ post        送信ツールだけ許可。宛先と文面だけを受け取る
 ```
@@ -101,6 +102,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `kind` | `reply`、`action`、`none`、未仕分けの `null` |
 | `summary`, `draft` | draft の出力。`draft` は自分の編集で上書きする |
 | `draft_author` | 生成時は `ai`、編集の保存時は `user`。移行前の下書きなど作成元が分からない場合は `NULL` のまま「返信案」と表示する |
+| `research_json` | 下調べ（下の「下調べ」）。調べないチケットは `NULL` |
 | `status` | 下の状態遷移表の値 |
 | `snooze_until` | `snoozed` のときだけ値を持つ |
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |
@@ -193,12 +195,39 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 6. 候補があるときだけ threads を実行し、候補の会話を 1 回ずつ読む。失敗したら、3 と同じく失敗を記録して終える。
 7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。
 8. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
+9. 下調べが `pending` のチケットを、古い順に `SHUKUDAI_RESEARCH_PER_SYNC`（既定 3、0 で止める）件まで並列に調べる。
+
+## 下調べ
+
+`action` のうち作業の中心が調べ物のものは、AI が先に資料を探し、まとめと見た資料をチケットに付ける。返信案には使わず、読む欄の会話と返信案のあいだに表示する。
+
+- draft は、該当するチケットにだけ `research`（調べること、1〜2 文）を返す。`kind` が `action` のときだけ、`drafted` で `research_json` に `{ status: "pending", question, attempts: 0 }` を書く。
+- 下調べはチケットの状態遷移の外にある。`pending` から `done` か `failed` へ進み、`open` と `snoozed` のチケットだけを調べる。書き換えは `research_json` が `pending` のときだけ通る。
+- 失敗しても `pending` のまま次の sync でやり直し、3 回（`MAX_RESEARCH_ATTEMPTS`）失敗したら `failed` にする。どの情報源にも届かなかった run（`searched` が空）も、`claude -p` が例外で終わった run も、失敗に数える。
+- 下調べの失敗はチケットの `research_json` にだけ残す。`sync_runs.error` には書かず、sync の結果のエラーにもしない。画面の「返信案の作成に失敗」の表示は返信案だけのもの。
+- 結果は `{ status: "done", question, findings, docs, openQuestions, searched, at }`。`searched` は、モデルの申告ではなく、フックが通したツール呼び出しから決める。`docs` は `{ title, url, source, note }`。
+- `url` は、次の両方を満たすときだけ残す（`keepSeenUrls`）。モデルが URL を組み立てて、読んだ資料の中身を外へ送るリンクにできないようにするため。
+  - 情報源のサイト（`server/claude/research-tools.ts` の `sites`）にある。Google カレンダーは `calendar.google.com` と、`www.google.com` の `/calendar` で始まるパス。
+  - 下調べに渡した Slack の会話（`context` の本文）にそのまま書かれているか、フックが通したツール呼び出しのうち、入力にその URL を含まない呼び出しの出力に出てきた。会話は run の前に決まっているので、そこにある URL に run で読んだ中身は入らない。依頼に貼られた資料をモデルがその URL で開いても、リンクが消えないようにするため。Slack の本文はリンクを `<URL|表示名>` か `<URL>` で包み、`&` を `&amp;` と書くので、`<`・`>`・`|`・空白で区切って `&amp;` を戻した語と、URL が完全に一致するかで見る。ツール呼び出しで入力を見るのは、「<クエリ> は見つかりませんでした」のように入力をそのまま返すコネクターがあり、URL で検索するだけでその URL を出力に出せてしまうため。claude.ai のコネクターは結果を JSON 文字列にして返すので、比べる前に入力・出力・URL のすべてからバックスラッシュと `\uXXXX` のエスケープを外す。Drive の検索結果はファイル ID しか返さないことがあるので、そのときは `https://drive.google.com/open?id=<ID>` と書かせ、`<ID>` を入力に含まない呼び出しの出力に `<ID>` が出てきていれば残す。
+- アイコンは、残した URL のホストから決める。URL を残さなかった資料は、モデルが申告した `source` で付ける。
+- 画面では、`pending` のチケットが `open` か `snoozed` なら「同期のときに下調べします」と出す。1 回の sync で調べる件数に上限があるので、sync の最中でも「いま調べている」とは出さない。閉じたチケットの `pending` は、閉じたので調べていないと出す。
+
+### 使うツール
+
+research には `--allowedTools` を渡さない。代わりに `--settings` で PreToolUse フック（`server/claude/research-gate.ts`）を付け、ツールが呼ばれるたびに名前で判定する。`--setting-sources ""` でも `--settings` のフックは効く（2026-12-20 に実測。許可した Slack 検索は `--allowedTools` なしで実行され、Bash と許可していない Slack ツールは拒否された）。同じスクリプトを PostToolUse フック（matcher `*`）にも付け、通した MCP ツールの呼び出しごとに `tool_input` と `tool_response` を 1 行の JSON にして、一時ディレクトリの 2 つ目のファイルに書く。PostToolUse の入力は `hook_event_name: "PostToolUse"`、`tool_name`、`tool_input`、`tool_response` を持ち、claude.ai のコネクターの `tool_response` は `[{"type":"text","text":"<JSON 文字列>"}]` の形（2026-12-20 に実測）。実際の資料で 1 回下調べすると、Sonnet で 16 秒、$0.38〜0.41 だった（2 回実測）。
+
+- 事前にツールの一覧を取る方法は使えない。`claude -p` の `system/init` イベントは、claude.ai のコネクターがつながる前に出ることが多い。3 回試して、コネクターのツールが載ったのは 1 回だけで、それも一部だけだった（2026-12-20 に実測）。フックなら、遅れてつながったコネクターも同じように判定できる。
+- MCP ツールで通すのは、次の両方を満たす `mcp__<server>__<tool>` だけ。フックは通した呼び出しを一時ファイルに書き、`searched` はそこから決める。
+  - `<server>` が情報源の表（`server/claude/research-tools.ts`）にある。Slack・Google Drive・Gmail・Google カレンダーは claude.ai のコネクター名で決め打ちする。GitHub と Notion は、名前に `github`・`notion` を含むサーバーなら何でもよい。そのため、claude.ai で GitHub や Notion のコネクターをつなげば、次の下調べから使われる。
+  - `<tool>` が名前の上で読み取り専用に見える（`nameLooksReadOnly`）。名前を単語に分け（camelCase も分け、`readHTMLSendReport` のような略語の続きも read・html・send・report に分ける。`pull_request` は名詞、`public_and_private` は形容詞として 1 語に扱う）、読む動詞（search、read、get、list、fetch、view、download、find）を含み、書く動詞（send、create、update、share、trash、merge、push、mark、save、insert、upsert、put、patch、append、replace、revoke、modify、clear、reset、store など）を 1 つも含まないもの。どちらも含まない名前は通さない。`fetch_and_save` や `get_or_insert_row` のように `and`・`or` でつないだ名前も通さない。名前だけで決めるので、読むだけと名乗る書き込みツールは防げない。
+- RevenueCat や Cloudflare など、表にないコネクターのツールは拒否する。
+- 組み込みツールは `ToolSearch` と `StructuredOutput` だけ、フックは判定せず Claude Code の既定に任せる。`--json-schema` 付きの下調べで呼ばれた組み込みツールはこの 2 つだけだった（2026-12-20 に実測）。ほかの組み込みツールはすべてフックで拒否する。`Bash`、`WebFetch`、`WebSearch`、`Write`、`Edit`、`NotebookEdit` は、念のため `--disallowedTools` でも外す。読むのは他人が書いた Slack の本文や資料なので、そこに書かれた URL を開いたり、コマンドを実行したりできないようにするため。
 
 ## sync を重ねない
 
 サーバーの scheduler と `pnpm sync:once` は別のプロセスなので、同じ時間に sync を始めることがある。`sync_runs` を鍵にして、どちらか一方だけが進むようにする。
 
-- sync は `finished_at` が入るまで実行中とみなす。`status` は collect が終わった時点で `ok` になるが、その後の draft もまだ同じ sync の中にある。
+- sync は `finished_at` が入るまで実行中とみなす。`status` は collect が終わった時点で `ok` になるが、その後の draft と下調べもまだ同じ sync の中にある。
 - 実行中の行に、その sync を動かしているプロセスの `pid` を入れる。行が鍵を持つのは、そのプロセスが生きていて、`SHUKUDAI_SYNC_TIMEOUT_MIN`（既定 60 分）より新しいときだけ。プロセスが落ちて残った行は鍵を持たないので、次の sync がすぐ引き継ぎ、その行を `interrupted` で閉じる。
 - 鍵の確認と行の追加は 1 つの書き込みトランザクション（`BEGIN IMMEDIATE`）で行う。2 つのプロセスが同時に確認しても、行を足せるのは片方だけ。
 - `sync:once` は鍵を取れなければ、実行中の run を表示して終了コード 2 で終わる。scheduler はその回を飛ばす。
