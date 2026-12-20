@@ -11,6 +11,7 @@ import { Age } from "../inbox/Age.tsx";
 import { isTrigger, kindLabel, placeName, sendable, tabOf, type Edit, type SaveState, type SlackItem } from "../inbox/inbox.ts";
 import { SourceMark } from "../inbox/SourceMark.tsx";
 import { capFor } from "../shortcuts/keys.ts";
+import { Research } from "./Research.tsx";
 import { Thread } from "./Thread.tsx";
 
 export type ReaderCommand = "send" | "snooze" | "dismiss" | "reopen";
@@ -85,6 +86,7 @@ export function Reader(props: Props) {
 					)}
 				</header>
 				<Thread ticket={t} me={props.me} now={now} />
+				<Research ticket={t} now={now} />
 				{finished ? <Outcome {...props} /> : t.status === "not_needed" ? <Verdict {...props} /> : <Draft {...props} />}
 			</div>
 		</section>

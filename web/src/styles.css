@@ -1065,6 +1065,132 @@ time,
 	font-weight: 500;
 }
 
+.research {
+	margin: -8px 0 32px;
+	padding: 16px 19px 14px;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--desk);
+}
+
+.research-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.research-head .icon {
+	color: var(--shu);
+}
+
+.research-question {
+	margin: 4px 0 0;
+	color: var(--ink-2);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.research-findings {
+	margin: 12px 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	word-break: auto-phrase;
+	text-wrap: pretty;
+	font-size: 15px;
+	line-height: 1.9;
+}
+
+.research h3 {
+	margin: 18px 0 6px;
+	color: var(--ink-2);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.research-docs,
+.research-open {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.research-docs li {
+	display: grid;
+	gap: 1px;
+	padding: 6px 0;
+}
+
+.research-docs li + li {
+	border-top: 1px solid var(--line);
+}
+
+.research-doc-title {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-weight: 550;
+	overflow-wrap: anywhere;
+}
+
+.research-doc-title .service {
+	flex: none;
+	width: 16px;
+}
+
+.research-doc-title a {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--line-strong);
+	text-underline-offset: 3px;
+}
+
+.research-doc-title a:hover {
+	text-decoration-color: currentColor;
+}
+
+.research-note {
+	padding-left: 23px;
+	color: var(--ink-2);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.research-open li {
+	position: relative;
+	padding: 3px 0 3px 16px;
+	overflow-wrap: anywhere;
+}
+
+.research-open li::before {
+	content: "";
+	position: absolute;
+	left: 3px;
+	top: 0.85em;
+	width: 6px;
+	height: 6px;
+	border: 1.5px solid var(--shu);
+	border-radius: 2px;
+}
+
+.research-foot {
+	margin: 14px 0 0;
+	color: var(--ink-3);
+	font-size: 12px;
+}
+
+.research-wait {
+	margin: 10px 0 0;
+	color: var(--ink-3);
+}
+
+.research > .error {
+	margin: 10px 0 0;
+	font-size: 13px;
+}
+
 /* ---- reply */
 
 .draft {
