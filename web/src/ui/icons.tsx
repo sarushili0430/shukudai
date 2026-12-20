@@ -19,11 +19,18 @@ const icon = (children: ReactNode) => () => (
 
 export const IconUp = icon(<path d="m4 10 4-4 4 4" />);
 export const IconDown = icon(<path d="m4 6 4 4 4-4" />);
+export const IconBack = icon(<path d="M14 8H2.5M7 3.5 2.5 8 7 12.5" />);
 export const IconArrow = icon(<path d="M2 8h11.5M9 3.5 13.5 8 9 12.5" />);
 export const IconReply = icon(<path d="M6.5 3 2 7.2l4.5 4.2V8.6C10 8.6 12.6 10 14 13c-.2-5.6-2.8-7.7-7.5-7.7z" />);
 export const IconReturn = icon(<path d="M2.5 3.5v4H6m-3.5 0a5.5 5.5 0 1 1 1.6 4.4" />);
 export const IconSend = icon(<path d="M14.3 1.8 1.6 7.1l5.1 2.1 2.2 5.2zM6.7 9.2l7.6-7.4" />);
 export const IconSpark = icon(<path d="M6.4 2.8C6 6.9 5.2 8 1.2 8.6c4 .6 4.8 1.7 5.2 5.8.6-4.1 1.4-5.2 5.4-5.8-4-.6-4.8-1.7-5.4-5.8ZM12 1v4.3M9.8 3.2h4.4" />);
+export const IconKeys = icon(
+	<>
+		<rect x="1" y="3" width="14" height="10" rx="2" />
+		<path d="M4 6h.1M6.6 6h.1M9.2 6h.1M11.8 6h.1M4 8.5h.1M6.6 8.5h.1M9.2 8.5h.1M11.8 8.5h.1M6 10.8h4" />
+	</>,
+);
 export const IconOut = icon(<path d="M6 3.5H3.5v9h9V10M9 3.5h3.5V7M12.5 3.5 7 9" />);
 export const IconSync = icon(<path d="M13 8a5 5 0 0 1-8.9 3.1M3 8a5 5 0 0 1 8.9-3.1M12.5 2v3h-3M3.5 14v-3h3" />);
 export const IconClock = icon(

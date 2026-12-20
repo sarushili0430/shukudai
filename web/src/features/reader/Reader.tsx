@@ -2,7 +2,7 @@ import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { MAX_TEXT_LENGTH, canApply } from "../../../../server/features/tickets/ticket.ts";
 import type { Ticket } from "../../api.ts";
 import {
-	IconArrow, IconCheck, IconCheckbox, IconClock, IconDown, IconOut, IconPencil,
+	IconArrow, IconBack, IconCheck, IconCheckbox, IconClock, IconDown, IconOut, IconPencil,
 	IconReply, IconReturn, IconSend, IconSpark, IconUp,
 } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
@@ -47,6 +47,7 @@ type Props = {
 	onEdit: (text: string) => void;
 	onSave: () => void;
 	onMove: (step: 1 | -1) => void;
+	onBack: () => void;
 	onCommand: (type: ReaderCommand) => void;
 };
 
@@ -56,7 +57,7 @@ export function Reader(props: Props) {
 	const waitingForDraft = t.status === "drafting" && !props.syncRunning;
 	return (
 		<section className="reader" aria-label="チケットの詳細">
-			<ReaderBar position={position} onMove={props.onMove}>
+			<ReaderBar position={position} onMove={props.onMove} onBack={props.onBack}>
 				<a className="ghost open-slack" href={t.permalink} target="_blank" rel="noreferrer">
 					Slackで開く
 					<IconOut />
@@ -91,10 +92,13 @@ export function Reader(props: Props) {
 }
 
 // Where the item sits in the list, and the way to its neighbours. children go at the far end.
-export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) => void; children?: ReactNode }) {
+export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) => void; onBack: () => void; children?: ReactNode }) {
 	const { position } = props;
 	return (
 		<div className="reader-bar">
+			<button className="ghost back" onClick={props.onBack}>
+				<IconBack />一覧
+			</button>
 			<span className="position">
 				{position.index + 1} / {position.total}
 			</span>

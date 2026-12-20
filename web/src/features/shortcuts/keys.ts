@@ -22,6 +22,7 @@ export type Press = {
 	alt: boolean;
 	shift: boolean;
 	composing: boolean;
+	repeat?: boolean;
 	focus: "field" | "control" | "none";
 };
 
@@ -91,6 +92,8 @@ export function commandFor(p: Press): Command | null {
 		if (s.when === "typing" ? !typing : s.when !== "always" && typing) continue;
 		// Enter on a focused button or link presses it.
 		if (key === "Enter" && !p.mod && p.focus === "control") continue;
+		// Holding a key as the reader advances must never act on the next item.
+		if (p.repeat && s.command.type !== "move") continue;
 		return s.command;
 	}
 	return null;

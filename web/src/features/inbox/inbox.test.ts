@@ -109,7 +109,7 @@ describe("tabs", () => {
 		expect(listed.map((t) => t.id).sort()).toEqual(all.map((t) => t.id).sort());
 	});
 
-	it("puts open todos among the work to do, oldest first by when each started waiting", () => {
+	it("keeps personal todos after Slack requests, oldest first within each group", () => {
 		const reply = ticket({ kind: "reply", receivedAt: 1000 });
 		const later = todo({ createdAt: 4000 });
 		const action = ticket({ kind: "action", receivedAt: 3000 });
@@ -117,7 +117,8 @@ describe("tabs", () => {
 		const groups = groupsFor("todo", [later, action, reply, earlier]);
 		expect(groups.map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
 			["返信", [reply.id]],
-			["確認・作業", [earlier.id, action.id, later.id]],
+			["確認・作業", [action.id]],
+			["自分のToDo", [earlier.id, later.id]],
 		]);
 	});
 
@@ -126,6 +127,7 @@ describe("tabs", () => {
 		const done = todo({ status: "done", updatedAt: 50 });
 		const sent = ticket({ status: "sent", updatedAt: 40 });
 		const all = [snoozed, done, sent, ticket({ status: "snoozed", kind: "action", snoozeUntil: 9000 })];
+		expect(groupsFor("snoozed", all).map((g) => g.label)).toEqual(["確認・作業", "自分のToDo"]);
 		expect(rows("snoozed", all)).toContain(snoozed);
 		expect(rows("done", all)).toEqual([done, sent]);
 		expect(countsFor(all)).toEqual({ todo: 0, snoozed: 2, not_needed: 0, done: 2 });

@@ -1,11 +1,11 @@
 import type { RefObject } from "react";
-import { IconClock } from "../../ui/icons.tsx";
+import { IconCheck, IconClock } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 import { linkedServices, todoService } from "../../ui/services.ts";
 import { slackText } from "../../ui/slackText.ts";
 import { clock } from "../../ui/time.ts";
 import { Age } from "./Age.tsx";
-import { placeName, triggerText, type Group, type Item, type ItemId, type Tab } from "./inbox.ts";
+import { canAct, placeName, tabOf, triggerText, type Group, type Item, type ItemId, type ManualItem, type Tab } from "./inbox.ts";
 import { SourceMark } from "./SourceMark.tsx";
 
 function doneLabel(i: Item): string {
@@ -14,12 +14,113 @@ function doneLabel(i: Item): string {
 	return i.status === "sent" ? "送信済み" : "Slackで返信済み";
 }
 
-function RelatedServices({ item }: { item: Item }) {
-	if (item.source === "manual") {
-		const service = todoService(item.title);
-		return service && <ServiceMark service={service} />;
-	}
-	return linkedServices(triggerText(item)).filter((s) => s !== "slack").slice(0, 2).map((s) => <ServiceMark key={s} service={s} />);
+export type RowActions = {
+	pending: ReadonlyMap<ItemId, string>;
+	onSelect: (i: Item) => void;
+	onSnooze: (i: Item) => void;
+	onComplete: (i: ManualItem) => void;
+};
+
+// Only move focus if it is still on the disappearing control. The selection in the reader is independent.
+export function nextRowControl(id: ItemId): HTMLElement | "selection" | undefined {
+	const control = document.activeElement;
+	const row = control?.closest<HTMLElement>(".item-row");
+	if (!control || row?.dataset.id !== id || !control.matches(".tick, .row-clock")) return;
+	const adjacent = row.nextElementSibling ?? row.previousElementSibling;
+	const selector = control.matches(".tick") ? ".tick" : ".row-clock";
+	return adjacent?.querySelector<HTMLElement>(selector) ?? adjacent?.querySelector<HTMLElement>(".row") ?? "selection";
+}
+
+// Completion and snooze are separate controls so they never navigate to the row.
+function ItemRow(props: { item: Item; current: boolean; now: number; me: string | null; actions: RowActions }) {
+	const { item: i, current, now, me, actions } = props;
+	const done = tabOf(i) === "done";
+	const quick = i.source === "manual" && i.status === "open";
+	const snooze = canAct(i, "snooze");
+	const pending = actions.pending.get(i.id);
+	const text = i.source === "slack" ? triggerText(i) : "";
+	const title = i.source === "slack" ? (i.summary ?? slackText(text, me)) : i.title;
+	const service = i.source === "manual" ? todoService(i.title) : undefined;
+	const linked = linkedServices(text).filter((s) => s !== "slack");
+	return (
+		<li data-id={i.id} className={`item-row${quick ? " quick" : ""}${current ? " selected" : ""}`}>
+			{quick && (
+				<button
+					className="tick"
+					aria-label={`「${title}」を完了にする`}
+					title="完了にする"
+					aria-busy={pending === "dismiss" || undefined}
+					aria-disabled={!!pending || undefined}
+					onClick={() => !pending && actions.onComplete(i)}
+				>
+					<IconCheck />
+				</button>
+			)}
+			<button className="row" aria-current={current || undefined} onClick={() => actions.onSelect(i)}>
+				{!quick && <SourceMark source={i.source} />}
+				{service && <ServiceMark service={service} />}
+				<span className="row-body">
+					<span className="row-summary" title={title}>{title}</span>
+					{i.source === "slack" && (
+						<span className="row-meta">
+							<span className="author">{i.authorName}</span>
+							<span className="place" title={placeName(i)}>
+								{i.channelKind === "group_dm" ? "グループDM" : placeName(i)}
+							</span>
+							{linked.slice(0, 2).map((s) => <ServiceMark key={s} service={s} />)}
+						</span>
+					)}
+					{done && <span className="row-note">{doneLabel(i)}</span>}
+					{i.status === "sending" && <span className="row-note">送信中…</span>}
+					{i.source === "slack" && i.status === "open" && i.lastError && (
+						<span className="row-note failed">送信できませんでした</span>
+					)}
+					{i.status === "snoozed" && i.snoozeUntil && (
+						<span className="row-note"><IconClock />{clock(i.snoozeUntil, now)}に戻ります</span>
+					)}
+				</span>
+				{!done && !snooze && <Age item={i} now={now} />}
+			</button>
+			{snooze && (
+				<button
+					className="row-clock"
+					aria-label={`「${title}」をスヌーズ`}
+					title="スヌーズ"
+					aria-busy={pending === "snooze" || undefined}
+					aria-disabled={!!pending || undefined}
+					onClick={() => !pending && actions.onSnooze(i)}
+				>
+					<Age item={i} now={now} />
+					<IconClock />
+				</button>
+			)}
+		</li>
+	);
+}
+
+export function ItemGroup(props: {
+	group: Group;
+	selectedId?: ItemId | null;
+	now: number;
+	me?: string | null;
+	actions: RowActions;
+}) {
+	const { group, selectedId, now, me, actions } = props;
+	return (
+		<div className="group">
+			{group.label && (
+				<h2 className="group-label">
+					{group.label}
+					<span className="count">{group.items.length}</span>
+				</h2>
+			)}
+			<ul>
+				{group.items.map((item) => (
+					<ItemRow key={item.id} item={item} current={selectedId === item.id} now={now} me={me ?? null} actions={actions} />
+				))}
+			</ul>
+		</div>
+	);
 }
 
 export function ItemList(props: {
@@ -31,73 +132,19 @@ export function ItemList(props: {
 	now: number;
 	tab: Tab;
 	me: string | null;
-	onSelect: (i: Item) => void;
+	actions: RowActions;
 }) {
 	return (
 		<section className="list" aria-label="宿題の一覧" ref={props.listRef} tabIndex={-1}>
 			{props.placeholder !== null && <p className={props.failed ? "error" : "loading"}>{props.placeholder}</p>}
-			{props.placeholder === null && props.groups.every((g) => g.items.length === 0) && (
+			{props.placeholder === null && props.groups.length === 0 && (
 				<p className="list-empty">{EMPTY_LIST[props.tab]}</p>
 			)}
-			{props.groups
-				.filter((g) => g.items.length > 0)
-				.map((g) => (
-					<div key={g.label || "all"} className="group">
-						{g.label && (
-							<h2 className="group-label">
-								{g.label}
-								<span className="count">{g.items.length}</span>
-							</h2>
-						)}
-						<ul>
-							{g.items.map((i) => (
-								<li key={i.id}>
-									<button
-										className="row"
-										aria-current={props.selectedId === i.id ? "true" : undefined}
-										onClick={() => props.onSelect(i)}
-									>
-										<span className="row-head">
-											<SourceMark source={i.source} />
-											<RelatedServices item={i} />
-											{i.source === "slack" ? (
-												<>
-													<span className="author">{i.authorName}</span>
-													<span className="place">{placeName(i)}</span>
-												</>
-											) : (
-												<span className="author">自分のToDo</span>
-											)}
-											{props.tab === "done" ? (
-												<span className="done-label">{doneLabel(i)}</span>
-											) : (
-												<Age item={i} now={props.now} />
-											)}
-										</span>
-										<span className="row-summary">
-											{i.source === "slack" ? (i.summary ?? slackText(triggerText(i), props.me)) : i.title}
-										</span>
-										{i.status === "sending" && <span className="row-note">送信中…</span>}
-										{i.source === "slack" && i.status === "open" && i.lastError && (
-											<span className="row-note failed">送信できませんでした</span>
-										)}
-										{i.status === "snoozed" && i.snoozeUntil && (
-											<span className="row-note">
-												<IconClock />
-												{clock(i.snoozeUntil, props.now)}に戻ります
-											</span>
-										)}
-									</button>
-								</li>
-							))}
-						</ul>
-					</div>
-				))}
+			{props.groups.map((group) => <ItemGroup key={group.label} group={group} {...props} />)}
 		</section>
 	);
 }
 
-// The list says the tab is empty. The reading column says what the tab is for.
 const EMPTY_LIST: Record<Tab, string> = {
 	todo: "未対応の宿題はありません",
 	snoozed: "スヌーズ中の宿題はありません",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TicketId } from "../../server/features/tickets/ticket.ts";
 import type { TodoId } from "../../server/features/todos/todo.ts";
 import { api, errorText, isConflict, type SnoozePreset, type Status } from "./api.ts";
@@ -28,7 +28,7 @@ import {
 	type Selection,
 	type Tab,
 } from "./features/inbox/inbox.ts";
-import { ItemList } from "./features/inbox/ItemList.tsx";
+import { ItemList, nextRowControl, type RowActions } from "./features/inbox/ItemList.tsx";
 import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
 import { Reader, type ReaderCommand } from "./features/reader/Reader.tsx";
 import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
@@ -36,8 +36,7 @@ import { TodoReader } from "./features/reader/TodoReader.tsx";
 import { capFor, commandFor, type Command } from "./features/shortcuts/keys.ts";
 import { KeysDialog } from "./features/shortcuts/KeysDialog.tsx";
 import { poll, type Poller } from "./poll.ts";
-import { IconAlert } from "./ui/icons.tsx";
-import { Kbd } from "./ui/Kbd.tsx";
+import { Hanamaru, IconAlert, IconKeys } from "./ui/icons.tsx";
 import { clock } from "./ui/time.ts";
 import { Toast, useToast } from "./ui/Toast.tsx";
 import { useNow } from "./ui/useNow.ts";
@@ -102,6 +101,7 @@ function doneMessage(i: Item, a: Action, now: number): string {
 }
 
 const SAVE_DELAY_MS = 800;
+const narrow = () => window.matchMedia("(max-width: 780px)").matches;
 
 function syncFailure(status: Status | null): string | null {
 	if (!status || status.consecutiveFailures === 0) return null;
@@ -124,14 +124,16 @@ export function App() {
 	const [syncError, setSyncError] = useState<string | null>(null);
 	const [announcement, setAnnouncement] = useState("");
 	const [tab, setTab] = useState<Tab>("todo");
+	const [reading, setReading] = useState(false);
 	const [selection, setSelection] = useState<Selection>({ id: null, index: 0 });
 	const [overlay, setOverlay] = useState<Overlay>(null);
 	const listRef = useRef<HTMLElement>(null);
+	const mainRef = useRef<HTMLElement>(null);
 	const draftRef = useRef<HTMLTextAreaElement>(null);
 	const addRef = useRef<HTMLInputElement>(null);
-	const focusRow = useRef(false);
+	const focusTarget = useRef<"selection" | HTMLElement | null>(null);
 	const now = useNow(30_000);
-	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string }>();
+	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string; restoreSelection: boolean }>();
 
 	// Drafts save debounced, one save in flight per ticket. A failed save retries after the next good refresh.
 	const timers = useRef(new Map<TicketId, ReturnType<typeof setTimeout>>());
@@ -223,9 +225,10 @@ export function App() {
 	// Keep the cursor where it resolved. If the selected row vanished and took the focus with it, the row
 	// that took its place gets the focus.
 	useEffect(() => {
+		if (!selected && reading) setReading(false);
 		if (sel.id === selection.id && sel.index === selection.index) return;
 		if (selection.id !== null && sel.id !== selection.id && document.activeElement === document.body) {
-			focusRow.current = true;
+			focusTarget.current ??= "selection";
 		}
 		setSelection(sel);
 	});
@@ -235,20 +238,30 @@ export function App() {
 		(list?.querySelector<HTMLElement>('.row[aria-current="true"]') ?? list)?.focus();
 	};
 
-	useEffect(() => {
-		if (!focusRow.current) return;
-		focusRow.current = false;
-		focusCurrentRow();
+	useLayoutEffect(() => {
+		const target = focusTarget.current;
+		if (!target) return;
+		focusTarget.current = null;
+		if (target instanceof HTMLElement && target.isConnected) target.focus();
+		else if (!selected) addRef.current?.focus();
+		else if (narrow() && reading) mainRef.current?.focus();
+		else focusCurrentRow();
 	});
+
+	const backToList = () => {
+		setReading(false);
+		focusTarget.current = "selection";
+	};
 
 	const move = (step: 1 | -1) => {
 		if (rows.length === 0) return;
 		const index = Math.max(0, Math.min(sel.index + (sel.id === null ? 0 : step), rows.length - 1));
-		focusRow.current = true;
+		focusTarget.current = "selection";
 		setSelection({ id: rows[index]!.id, index });
 	};
 
 	const openTab = (next: Tab) => {
+		setReading(false);
 		setTab(next);
 		setSelection({ id: null, index: 0 });
 	};
@@ -274,7 +287,12 @@ export function App() {
 					}
 				}
 				const item = await request(i, a);
-				focusRow.current = document.activeElement === owner || document.activeElement === document.body;
+				const adjacent = nextRowControl(i.id);
+				if (adjacent) {
+					focusTarget.current = adjacent;
+				} else if (shown.current.sel.id === i.id && (document.activeElement === owner || document.activeElement === document.body)) {
+					focusTarget.current = "selection";
+				}
 				dispatch({ type: "changed", seq: ++seq.current, item });
 				// A send keeps its row until Slack answers. The reader moves on to the next one at once.
 				if (a.type === "send" && shown.current.sel.id === i.id) {
@@ -312,10 +330,13 @@ export function App() {
 	};
 
 	const run = async (i: Item, a: Action, via: Via) => {
+		const wasSelected = shown.current.sel.id === i.id;
 		const result = await actOnce(i, a);
 		if (result === null) return;
+		const inReader = wasSelected && shown.current.sel.id === i.id;
 		if (typeof result === "string") {
-			setFailure({ id: i.id, message: result });
+			if (inReader && (!narrow() || reading)) setFailure({ id: i.id, message: result });
+			else showToast({ text: result, tone: "error", undo: null, hint: null });
 			return;
 		}
 		// A send reports back once Slack has answered.
@@ -324,22 +345,24 @@ export function App() {
 		showToast({
 			text: doneMessage(result, a, Date.now()),
 			tone: "done",
-			undo: label ? { item: result, label } : null,
-			hint: via === "pointer" ? capFor(a.type) : null,
+			undo: label ? { item: result, label, restoreSelection: inReader } : null,
+			hint: via === "pointer" && inReader ? capFor(a.type) : null,
 		});
 	};
 
 	const undo = async () => {
-		const target = toast?.undo?.item;
-		if (!target) return;
+		if (!toast?.undo) return;
+		const { item, restoreSelection } = toast.undo;
+		const current = shown.current.sel.id;
 		closeToast();
-		const result = await actOnce(target, { type: "reopen" });
+		const result = await actOnce(item, { type: "reopen" });
 		if (result === null) return;
 		if (typeof result === "string") {
 			showToast({ text: result, tone: "error", undo: null, hint: null });
 			return;
 		}
-		focusRow.current = true;
+		if (!restoreSelection || current !== shown.current.sel.id) return;
+		focusTarget.current = "selection";
 		setTab(tabOf(result));
 		setSelection({ id: result.id, index: 0 });
 	};
@@ -378,16 +401,23 @@ export function App() {
 			case "move":
 				return move(cmd.step);
 			case "tab":
-				focusRow.current = true;
+				focusTarget.current = "selection";
 				return openTab(cmd.tab);
 			case "edit": {
 				const el = draftRef.current;
 				if (!el || el.disabled) return;
-				el.focus();
-				el.setSelectionRange(el.value.length, el.value.length);
+				const edit = () => {
+					el.focus();
+					el.setSelectionRange(el.value.length, el.value.length);
+				};
+				if (narrow() && !reading) {
+					setReading(true);
+					requestAnimationFrame(edit);
+				} else edit();
 				return;
 			}
 			case "leave":
+				if (narrow() && reading) return backToList();
 				return focusCurrentRow();
 			case "send": {
 				if (t?.source !== "slack") return;
@@ -408,6 +438,11 @@ export function App() {
 				if (t?.source === "slack") window.open(t.permalink, "_blank", "noopener,noreferrer");
 				return;
 			case "add":
+				if (narrow() && reading) {
+					setReading(false);
+					requestAnimationFrame(() => addRef.current?.focus());
+					return;
+				}
 				return addRef.current?.focus();
 			case "help":
 				return setOverlay({ type: "keys" });
@@ -417,22 +452,26 @@ export function App() {
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			// An open dialog owns the keyboard.
-			if (overlay !== null) return;
+			if (overlay !== null || e.isComposing || e.keyCode === 229) return;
 			const at = e.target instanceof Element ? e.target : null;
+			if (e.key === "Escape" && narrow() && reading) return backToList();
+			const listOnly = narrow() && !reading;
+			const otherRow = at?.closest(".item-row:not(.selected)");
+			const control = at?.closest("button:not(.row), a[href], summary") || (at?.closest(".row") && (listOnly || otherRow));
 			const cmd = commandFor({
 				key: e.key,
 				mod: e.metaKey || e.ctrlKey,
 				alt: e.altKey,
 				shift: e.shiftKey,
 				composing: e.isComposing,
-				focus: at?.closest("textarea, input, select, [contenteditable]")
-					? "field"
-					: at?.closest("button:not(.row), a[href]")
-						? "control"
-						: "none",
+				repeat: e.repeat,
+				focus: at?.closest("textarea, input, select, [contenteditable]") ? "field" : control ? "control" : "none",
 			});
 			if (!cmd) return;
 			e.preventDefault();
+			if (otherRow && ["send", "snooze", "dismiss", "reopen", "slack", "edit"].includes(cmd.type)) return;
+			// A hidden reader or focus on a different task must never send the selected draft.
+			if (cmd.type === "send" && (listOnly || at?.closest(".add-todo"))) return;
 			perform(cmd, "key");
 		};
 		window.addEventListener("keydown", onKey);
@@ -443,9 +482,26 @@ export function App() {
 	const me = inbox.status?.myUserId ?? null;
 	const alert = loadError ?? syncFailure(inbox.status) ?? syncError;
 	const draftError = inbox.status?.lastRun?.status === "ok" ? inbox.status.lastRun.error : null;
+	const actions: RowActions = {
+		pending,
+		onSelect: (i) => {
+			setSelection({ id: i.id, index: rows.indexOf(i) });
+			setReading(true);
+			if (narrow()) focusTarget.current = "selection";
+		},
+		onSnooze: (item) => setOverlay({ type: "snooze", item, via: "pointer" }),
+		onComplete: (item) => void run(item, { type: "dismiss" }, "pointer"),
+	};
 
 	return (
-		<div className="app">
+		<div
+			className={`app${!selected ? " no-items" : reading ? " reading" : ""}`}
+			onMouseDown={(e) => {
+				// Keep the caret when operating another row. The dialog restores focus to it on close.
+				if (e.button === 0 && document.activeElement === draftRef.current && e.target instanceof Element &&
+					e.target.closest(".tick, .row-clock, .toast-undo")) e.preventDefault();
+			}}
+		>
 			<p className="sr-only" role="status" aria-live="polite">
 				{announcement}
 			</p>
@@ -475,7 +531,7 @@ export function App() {
 			</div>
 			<div className="side">
 				<header className="side-head">
-					<h1 className="logo">宿題</h1>
+					<h1 className="logo"><Hanamaru />宿題</h1>
 					{inbox.status?.mode === "fake" && <span className="fake">テスト用データ</span>}
 					<button
 						className="icon-button"
@@ -483,10 +539,10 @@ export function App() {
 						title="キーボードショートカット（?）"
 						onClick={() => setOverlay({ type: "keys" })}
 					>
-						<Kbd cap="?" />
+						<IconKeys />
 					</button>
 				</header>
-				<nav className="tabs" aria-label="チケットの状態">
+				<nav className="tabs" aria-label="宿題の状態">
 					{TABS.map((t, i) => (
 						<button
 							key={t.id}
@@ -496,12 +552,13 @@ export function App() {
 							onClick={() => openTab(t.id)}
 						>
 							{t.label}
-							{counts && t.id !== "done" && counts[t.id] > 0 && <span className="count">{counts[t.id]}</span>}
+							{counts && <span className="count">{counts[t.id]}</span>}
 						</button>
 					))}
 				</nav>
 				<AddTodo inputRef={addRef} cap={capFor("add")} onAdd={addTodo} />
 				<ItemList
+					key={tab}
 					listRef={listRef}
 					groups={groups}
 					placeholder={placeholder}
@@ -510,7 +567,7 @@ export function App() {
 					now={now}
 					tab={tab}
 					me={me}
-					onSelect={(i) => setSelection({ id: i.id, index: rows.indexOf(i) })}
+					actions={actions}
 				/>
 				<SyncFoot
 					status={inbox.status}
@@ -520,7 +577,7 @@ export function App() {
 					onSync={() => void sync()}
 				/>
 			</div>
-			<main className="main">
+			<main className="main" tabIndex={-1} ref={mainRef}>
 				{selected?.source === "slack" ? (
 					<Reader
 						key={selected.id}
@@ -537,17 +594,21 @@ export function App() {
 						onEdit={(text) => editDraft(selected.id, text)}
 						onSave={() => void save(selected.id)}
 						onMove={move}
+						onBack={backToList}
 						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
 					/>
 				) : selected?.source === "manual" ? (
 					<TodoReader
 						key={selected.id}
 						todo={selected}
+						others={rows.filter((i) => i.source === "manual" && i.id !== selected.id && i.status === "open")}
+						actions={actions}
 						now={now}
 						pending={pending.get(selected.id) ?? null}
 						error={failure?.id === selected.id ? failure.message : null}
 						position={{ index: sel.index, total: rows.length }}
 						onMove={move}
+						onBack={backToList}
 						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
 					/>
 				) : placeholder !== null ? (
@@ -557,8 +618,8 @@ export function App() {
 				) : (
 					<Empty tab={tab} inbox={inbox} now={now} onSync={() => void sync()} />
 				)}
-				{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			</main>
+			{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
 			{overlay?.type === "snooze" && (
 				<SnoozeDialog

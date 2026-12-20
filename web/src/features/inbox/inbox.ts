@@ -49,17 +49,17 @@ export const tabOf = (i: Item) => (i.source === "slack" ? TICKET_TAB[i.status] :
 export const since = (i: Item) => (i.source === "slack" ? i.receivedAt : i.createdAt);
 
 // 未対応 and スヌーズ中 group rows by kind. A ticket with no kind is still waiting for its draft.
-const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: boolean }> = {
-	reply: { label: "返信", keepEmpty: true },
-	action: { label: "確認・作業", keepEmpty: true },
-	none: { label: "その他", keepEmpty: false },
-	pending: { label: "返信案を作成中", keepEmpty: false },
+const KIND_GROUPS: Record<TicketKind | "pending" | "manual", string> = {
+	reply: "返信",
+	action: "確認・作業",
+	none: "その他",
+	pending: "返信案を作成中",
+	manual: "自分のToDo",
 };
 
-// A todo is work to do, so it waits among the requests to check or do something.
-const groupOf = (i: Item) => (i.source === "manual" ? "action" : (i.kind ?? "pending"));
+const groupOf = (i: Item) => (i.source === "manual" ? "manual" : (i.kind ?? "pending"));
 
-export const kindLabel = (kind: TicketKind) => KIND_GROUPS[kind].label;
+export const kindLabel = (kind: TicketKind | "manual") => KIND_GROUPS[kind];
 
 export const placeName = (t: Ticket) =>
 	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
@@ -72,9 +72,9 @@ export function groupsFor(tab: Tab, items: readonly Item[]): Group[] {
 	const oldestFirst = inTab.sort((a, b) => since(a) - since(b));
 	if (tab === "not_needed") return [{ label: "", items: oldestFirst }];
 	const groups: Group[] = [];
-	for (const [key, { label, keepEmpty }] of Object.entries(KIND_GROUPS)) {
+	for (const [key, label] of Object.entries(KIND_GROUPS)) {
 		const rows = oldestFirst.filter((i) => groupOf(i) === key);
-		if (keepEmpty || rows.length > 0) groups.push({ label, items: rows });
+		if (rows.length > 0) groups.push({ label, items: rows });
 	}
 	return groups;
 }

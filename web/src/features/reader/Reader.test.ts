@@ -13,7 +13,7 @@ it("labels only a known, unedited generated reply as AI, including after reloadi
 		renderToStaticMarkup(createElement(Reader, {
 			ticket, edit, text: edit?.text ?? ticket.draft ?? "", me: ME, now: h.now(),
 			position: { index: 0, total: 1 }, syncRunning: false, pending: null, error: null, draftRef: { current: null },
-			onEdit() {}, onSave() {}, onMove() {}, onCommand() {},
+			onEdit() {}, onSave() {}, onMove() {}, onBack() {}, onCommand() {},
 		}));
 	try {
 		h.say({ text: "<@UME> ご確認ください", minutesAgo: 10 });
