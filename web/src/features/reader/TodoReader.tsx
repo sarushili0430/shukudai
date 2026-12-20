@@ -1,17 +1,23 @@
 import { IconCheck, IconClock } from "../../ui/icons.tsx";
+import { ServiceMark } from "../../ui/ServiceMark.tsx";
+import { todoService } from "../../ui/services.ts";
 import { clock } from "../../ui/time.ts";
 import { Age } from "../inbox/Age.tsx";
-import { canAct, type ManualItem } from "../inbox/inbox.ts";
+import { canAct, type Item, type ManualItem } from "../inbox/inbox.ts";
+import { ItemGroup, type RowActions } from "../inbox/ItemList.tsx";
 import { SourceMark } from "../inbox/SourceMark.tsx";
 import { ActionButton, ReaderBar, type ReaderCommand } from "./Reader.tsx";
 
 type Props = {
 	todo: ManualItem;
+	others: Item[];
+	actions: RowActions;
 	now: number;
 	pending: string | null;
 	error: string | null;
 	position: { index: number; total: number };
 	onMove: (step: 1 | -1) => void;
+	onBack: () => void;
 	onCommand: (type: ReaderCommand) => void;
 };
 
@@ -19,21 +25,21 @@ type Props = {
 export function TodoReader(props: Props) {
 	const { todo: t, now } = props;
 	const done = t.status === "done";
+	const service = todoService(t.title);
 	return (
 		<section className="reader" aria-label="ToDoの詳細">
-			<ReaderBar position={props.position} onMove={props.onMove} />
+			<ReaderBar position={props.position} onMove={props.onMove} onBack={props.onBack} />
 			<div className="column">
 				<header className="lede">
 					<p className="where">
 						<SourceMark source={t.source} labelled />
-					</p>
-					<h2 className="title">{t.title}</h2>
-					<p className="from">
-						<span>{clock(t.createdAt, now)} に追加</span>
+						{service && <ServiceMark service={service} labelled />}
 						{!done && <Age item={t} now={now} suffix="経過" />}
 					</p>
+					<h2 className="title">{t.title}</h2>
+					<p className="from">{clock(t.createdAt, now)} に追加</p>
 				</header>
-				<div className="verdict">
+				<div className="todo-actions">
 					{done ? (
 						<p>
 							<IconCheck />
@@ -57,6 +63,9 @@ export function TodoReader(props: Props) {
 					</div>
 					{props.error && <p className="error">{props.error}</p>}
 				</div>
+				{props.others.length > 0 && (
+					<ItemGroup group={{ label: "ほかのToDo", items: props.others }} now={now} actions={props.actions} />
+				)}
 			</div>
 		</section>
 	);

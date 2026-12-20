@@ -101,6 +101,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `context_json` | 画面に出すスレッドの本文 |
 | `kind` | `reply`、`action`、`none`、未仕分けの `null` |
 | `summary`, `draft` | draft の出力。`draft` は自分の編集で上書きする |
+| `draft_author` | 生成時は `ai`、編集の保存時は `user`。移行前の下書きなど作成元が分からない場合は `NULL` のまま「返信案」と表示する |
 | `status` | 下の状態遷移表の値 |
 | `snooze_until` | `snoozed` のときだけ値を持つ |
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |
@@ -165,9 +166,11 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 どちらも `id`、`status`、`snoozeUntil`、`createdAt`、`updatedAt` を持つ。そのため、選択、操作中の印、トーストの「元に戻す」は、どちらの行にも同じように働く。
 
 - タブは、ToDo の `open` が未対応、`snoozed` がスヌーズ中、`done` が完了。
-- 未対応とスヌーズ中では、ToDo は「確認・作業」のグループに入る。Slack のチケットと混ぜて、待ち始めた時刻の古い順に並べる。待ち始めた時刻は、チケットでは受信時刻、ToDo では追加した時刻。
+- 未対応とスヌーズ中では「返信」「確認・作業」「自分のToDo」に分ける。「その他」「返信案を作成中」も該当するチケットがあるときに表示する。各グループで Slack は受信時刻、ToDo は追加した時刻の古い順に並べる。
+- 未対応の行の時計からスヌーズし、ToDo のチェックで完了できる。行を選ぶボタンとは独立していて、別の行を操作したときは取り消しも含めて読む欄の選択を維持する。会話は依頼のメッセージ以降を開き、それ以前は「前のやり取り」でまとめて開閉する。
 - タブの件数、「今日片付けた」件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
-- 出どころのアイコンと名前は、`SourceMark.tsx` の `SOURCES` だけが持つ。Slack は吹き出し、ToDo はチェックボックス。行と読む欄はこの表を通して表示する。
+- `SourceMark.tsx` が受信元を表示する。Slack で届いた Notion のリンクは、受信元が Slack、リンク先が Notion のまま扱う。リンク先や手入力の ToDo の先頭に書かれたサービス名からアイコンを選ぶ処理は `web/src/ui/services.ts` にまとめる。URL はホスト名が指定ドメインまたはそのサブドメインに一致した場合だけ対象になる。
+- `web/public/services/` の SVG は [SVG Logos](https://github.com/gilbarbara/logos)（[Iconify の logos セット](https://icon-sets.iconify.design/logos/)、`@iconify-json/logos` 1.2.21、CC0-1.0）から収録した。各ロゴは各権利者に帰属する。ファビコンの外部取得やリンク先の同期は行わない。
 
 ### 二重送信を防ぐ
 
@@ -242,4 +245,4 @@ mac/                        宿題.app。main.swift（WKWebView でサーバー�
 
 ## MVP でやらないこと
 
-Notion、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。
+Notion との同期、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。

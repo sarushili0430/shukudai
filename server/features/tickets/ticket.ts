@@ -33,6 +33,7 @@ export type Ticket = {
 	kind: TicketKind | null;
 	summary: string | null;
 	draft: string | null;
+	draftAuthor: "ai" | "user" | null;
 	status: TicketStatus;
 	snoozeUntil: number | null;
 	sentText: string | null;
@@ -86,6 +87,7 @@ export type TicketPatch = {
 	kind?: TicketKind;
 	summary?: string;
 	draft?: string;
+	draftAuthor?: Ticket["draftAuthor"];
 	sentText?: string;
 	sentTs?: SlackTs;
 	sendMismatch?: boolean;
@@ -101,7 +103,7 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 	};
 	switch (event.type) {
 		case "drafted":
-			return { ...base, kind: event.kind, summary: event.summary, draft: event.draft };
+			return { ...base, kind: event.kind, summary: event.summary, draft: event.draft, draftAuthor: event.draft ? "ai" : null };
 		case "send_started":
 			return { ...base, draft: event.text };
 		case "send_succeeded":

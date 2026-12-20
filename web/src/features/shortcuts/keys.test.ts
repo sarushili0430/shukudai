@@ -39,6 +39,12 @@ describe("commandFor", () => {
 		expect(commandFor(press("e", { composing: true }))).toBeNull();
 	});
 
+	it("allows held navigation keys without repeating actions on the next item", () => {
+		expect(commandFor(press("j", { repeat: true }))).toEqual({ type: "move", step: 1 });
+		expect(commandFor(press("Enter", { mod: true, repeat: true }))).toBeNull();
+		expect(commandFor(press("e", { repeat: true }))).toBeNull();
+	});
+
 	it("opens the draft with Enter or r, but lets Enter press a focused button", () => {
 		expect(commandFor(press("Enter"))).toEqual({ type: "edit" });
 		expect(commandFor(press("r", { focus: "control" }))).toEqual({ type: "edit" });

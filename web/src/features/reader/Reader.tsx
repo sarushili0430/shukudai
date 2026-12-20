@@ -1,11 +1,14 @@
 import { useLayoutEffect, type ReactNode, type RefObject } from "react";
 import { MAX_TEXT_LENGTH, canApply } from "../../../../server/features/tickets/ticket.ts";
 import type { Ticket } from "../../api.ts";
-import { IconCheck, IconClock, IconDown, IconOut, IconPencil, IconUp } from "../../ui/icons.tsx";
+import {
+	IconArrow, IconBack, IconCheck, IconCheckbox, IconClock, IconDown, IconOut, IconPencil,
+	IconReply, IconReturn, IconSend, IconSpark, IconUp,
+} from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { clock } from "../../ui/time.ts";
 import { Age } from "../inbox/Age.tsx";
-import { kindLabel, placeName, sendable, tabOf, type Edit, type SaveState, type SlackItem } from "../inbox/inbox.ts";
+import { isTrigger, kindLabel, placeName, sendable, tabOf, type Edit, type SaveState, type SlackItem } from "../inbox/inbox.ts";
 import { SourceMark } from "../inbox/SourceMark.tsx";
 import { capFor } from "../shortcuts/keys.ts";
 import { Thread } from "./Thread.tsx";
@@ -24,7 +27,7 @@ const replyPlace = (t: Ticket) =>
 		? `#${t.channelName} のスレッドへ`
 		: t.channelKind === "dm"
 			? `${t.channelName} さんとのDMへ`
-			: "グループDMへ";
+			: `グループDM（${t.channelName}）へ`;
 
 const dismissLabel = (t: Ticket) => (t.kind === "action" ? "完了にする" : "対応不要");
 
@@ -44,6 +47,7 @@ type Props = {
 	onEdit: (text: string) => void;
 	onSave: () => void;
 	onMove: (step: 1 | -1) => void;
+	onBack: () => void;
 	onCommand: (type: ReaderCommand) => void;
 };
 
@@ -53,7 +57,7 @@ export function Reader(props: Props) {
 	const waitingForDraft = t.status === "drafting" && !props.syncRunning;
 	return (
 		<section className="reader" aria-label="チケットの詳細">
-			<ReaderBar position={position} onMove={props.onMove}>
+			<ReaderBar position={position} onMove={props.onMove} onBack={props.onBack}>
 				<a className="ghost open-slack" href={t.permalink} target="_blank" rel="noreferrer">
 					Slackで開く
 					<IconOut />
@@ -63,19 +67,22 @@ export function Reader(props: Props) {
 			<div className="column">
 				<header className="lede">
 					<p className="where">
+						{t.kind !== null && t.kind !== "none" && (
+							<span className="kind">
+								{t.kind === "reply" ? <IconReply /> : <IconCheckbox />}
+								{kindLabel(t.kind)}
+							</span>
+						)}
 						<SourceMark source={t.source} labelled />
-						<span>{placeName(t)}</span>
-						{t.kind !== null && t.kind !== "none" && <span className="kind">{kindLabel(t.kind)}</span>}
+						<span className="location">{placeName(t)}</span>
+						{!finished && <Age item={t} now={now} suffix="経過" />}
 					</p>
 					<h2 className={t.summary === null ? "title waiting" : "title"}>
 						{t.summary ?? (waitingForDraft ? "要約はまだありません" : "要約を作成しています…")}
 					</h2>
-					<p className="from">
-						<span>
-							{t.authorName} さんから {clock(t.receivedAt, now)} に受信
-						</span>
-						{!finished && <Age item={t} now={now} suffix="経過" />}
-					</p>
+					{!t.context.some((m) => isTrigger(t, m)) && (
+						<p className="from">{t.authorName} さんから {clock(t.receivedAt, now)} に受信</p>
+					)}
 				</header>
 				<Thread ticket={t} me={props.me} now={now} />
 				{finished ? <Outcome {...props} /> : t.status === "not_needed" ? <Verdict {...props} /> : <Draft {...props} />}
@@ -85,10 +92,13 @@ export function Reader(props: Props) {
 }
 
 // Where the item sits in the list, and the way to its neighbours. children go at the far end.
-export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) => void; children?: ReactNode }) {
+export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) => void; onBack: () => void; children?: ReactNode }) {
 	const { position } = props;
 	return (
 		<div className="reader-bar">
+			<button className="ghost back" onClick={props.onBack}>
+				<IconBack />一覧
+			</button>
 			<span className="position">
 				{position.index + 1} / {position.total}
 			</span>
@@ -96,7 +106,7 @@ export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) =>
 				className="icon-button"
 				aria-label="前の宿題"
 				title="前の宿題（K）"
-				aria-disabled={position.index === 0 || undefined}
+				disabled={position.index === 0}
 				onClick={() => props.onMove(-1)}
 			>
 				<IconUp />
@@ -105,7 +115,7 @@ export function ReaderBar(props: { position: Position; onMove: (step: 1 | -1) =>
 				className="icon-button"
 				aria-label="次の宿題"
 				title="次の宿題（J）"
-				aria-disabled={position.index >= position.total - 1 || undefined}
+				disabled={position.index >= position.total - 1}
 				onClick={() => props.onMove(1)}
 			>
 				<IconDown />
@@ -124,16 +134,20 @@ type ActionProps = {
 	className?: string;
 };
 
+const ACTION_ICONS = { send: IconSend, snooze: IconClock, dismiss: IconCheck, reopen: IconReturn };
+
 // One request at a time. Buttons stay enabled (aria-disabled) so the focus never falls off a clicked one.
 export function ActionButton(props: ActionProps) {
+	const Icon = ACTION_ICONS[props.type];
 	return (
 		<button
 			className={props.className ?? "ghost"}
 			disabled={props.disabled}
 			aria-busy={props.pending === props.type || undefined}
 			aria-disabled={props.pending !== null || undefined}
-			onClick={() => props.onCommand(props.type)}
+			onClick={() => props.pending === null && props.onCommand(props.type)}
 		>
+			<Icon />
 			{props.label}
 			<Kbd cap={capFor(props.type)} />
 		</button>
@@ -146,27 +160,46 @@ function Draft(props: Props) {
 	const sending = t.status === "sending";
 	const waitingForDraft = drafting && !props.syncRunning;
 	const tooLong = text.length > MAX_TEXT_LENGTH;
-	// Until the user types, the reply on screen is the one the AI wrote.
-	const byAI = !edit && !sending && (t.kind === "reply" || t.kind === "action") && Boolean(t.draft);
+	const byAI = !edit && !sending && t.draftAuthor === "ai" && Boolean(t.draft);
 
 	// The field is as tall as its text, so the whole reply reads without a scrollbar inside the card.
 	useLayoutEffect(() => {
 		const el = draftRef.current;
 		if (!el) return;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
+		const resize = () => {
+			el.style.height = "auto";
+			el.style.height = `${el.scrollHeight}px`;
+		};
+		resize();
+		// Reflow when the single-pane reader appears or changes width. Write the new height
+		// outside the observer callback so it cannot trigger a second resize in the same frame.
+		let width = el.clientWidth;
+		let frame = 0;
+		const observer = new ResizeObserver(() => {
+			if (width === el.clientWidth) return;
+			width = el.clientWidth;
+			cancelAnimationFrame(frame);
+			if (width > 0) frame = requestAnimationFrame(resize);
+		});
+		observer.observe(el);
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
 	}, [draftRef, text, drafting]);
 
 	return (
 		<div className="draft">
 			<div className="draft-head">
 				<label htmlFor="draft">
-					<IconPencil />
-					返信案
+					{byAI ? <IconSpark /> : <IconPencil />}
+					{byAI ? "AIの返信案" : "返信案"}
 				</label>
-				<span className="draft-to">{replyPlace(t)}</span>
+				<span className="draft-to"><IconArrow />{replyPlace(t)}</span>
 				{edit && <span className={`save-state ${edit.state}`}>{SAVE_LABEL[edit.state]}</span>}
-				{byAI && <span className="draft-by">AIの下書きです。送る前に直せます</span>}
+				{!edit && !sending && !drafting && (
+					<span className="draft-tip"><Kbd cap={capFor("edit")} />で編集</span>
+				)}
 			</div>
 			{t.status === "snoozed" && t.snoozeUntil !== null && (
 				<p className="draft-note">
@@ -216,12 +249,6 @@ function Draft(props: Props) {
 					{canApply(t.status, "snooze") && <ActionButton {...props} type="snooze" label="スヌーズ" />}
 					{canApply(t.status, "reopen") && <ActionButton {...props} type="reopen" label="スヌーズを解除" />}
 					{canApply(t.status, "dismiss") && <ActionButton {...props} type="dismiss" label={dismissLabel(t)} />}
-					{!sending && (
-						<span className="draft-tip">
-							<Kbd cap={capFor("edit")} />
-							で編集
-						</span>
-					)}
 				</div>
 			)}
 		</div>

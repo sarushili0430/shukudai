@@ -7,4 +7,5 @@ dist
 .evidence
 .playwright-mcp
 .claude/worktrees/
+/output/pdf/
 mac/build

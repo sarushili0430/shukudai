@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type RefObject } from "react";
 import { MAX_TITLE_LENGTH } from "../../../../server/features/todos/todo.ts";
-import { IconPlus } from "../../ui/icons.tsx";
+import { IconArrow, IconPlus } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 
 // Enter adds the todo and empties the field for the next one. onAdd answers false when the server
@@ -11,18 +11,19 @@ export function AddTodo(props: {
 	onAdd: (title: string) => Promise<boolean>;
 }) {
 	const [title, setTitle] = useState("");
-	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-		// keyCode 229 is the Enter that confirms an IME conversion in Safari, where isComposing is already false.
-		if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
-		// Kept from the page's shortcuts, so ⌘↵ here adds the todo rather than sending the reply on screen.
-		e.preventDefault();
-		e.stopPropagation();
+	const add = () => {
 		const text = title.trim();
 		if (text === "") return;
 		setTitle("");
 		void props.onAdd(text).then((added) => {
 			if (!added) setTitle((typed) => (typed === "" ? text : typed));
 		});
+	};
+	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+		// keyCode 229 is the Enter that confirms an IME conversion in Safari, where isComposing is already false.
+		if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+		e.preventDefault();
+		add();
 	};
 	return (
 		<div className="add-todo">
@@ -37,7 +38,14 @@ export function AddTodo(props: {
 				placeholder="ToDoを追加"
 				aria-label="ToDoを追加"
 			/>
-			<Kbd cap={props.cap} />
+			{title.trim() ? (
+				<button className="submit-todo" aria-label="入力したToDoを追加" onClick={() => {
+					add();
+					props.inputRef.current?.focus();
+				}}>
+					<IconArrow />
+				</button>
+			) : <Kbd cap={props.cap} />}
 		</div>
 	);
 }

@@ -49,17 +49,17 @@ export const tabOf = (i: Item) => (i.source === "slack" ? TICKET_TAB[i.status] :
 export const since = (i: Item) => (i.source === "slack" ? i.receivedAt : i.createdAt);
 
 // 未対応 and スヌーズ中 group rows by kind. A ticket with no kind is still waiting for its draft.
-const KIND_GROUPS: Record<TicketKind | "pending", { label: string; keepEmpty: boolean }> = {
-	reply: { label: "返信", keepEmpty: true },
-	action: { label: "確認・作業", keepEmpty: true },
-	none: { label: "その他", keepEmpty: false },
-	pending: { label: "返信案を作成中", keepEmpty: false },
+const KIND_GROUPS: Record<TicketKind | "pending" | "manual", string> = {
+	reply: "返信",
+	action: "確認・作業",
+	none: "その他",
+	pending: "返信案を作成中",
+	manual: "自分のToDo",
 };
 
-// A todo is work to do, so it waits among the requests to check or do something.
-const groupOf = (i: Item) => (i.source === "manual" ? "action" : (i.kind ?? "pending"));
+const groupOf = (i: Item) => (i.source === "manual" ? "manual" : (i.kind ?? "pending"));
 
-export const kindLabel = (kind: TicketKind) => KIND_GROUPS[kind].label;
+export const kindLabel = (kind: TicketKind | "manual") => KIND_GROUPS[kind];
 
 export const placeName = (t: Ticket) =>
 	t.channelKind === "channel" ? `#${t.channelName}` : t.channelKind === "dm" ? "DM" : `グループDM（${t.channelName}）`;
@@ -72,9 +72,9 @@ export function groupsFor(tab: Tab, items: readonly Item[]): Group[] {
 	const oldestFirst = inTab.sort((a, b) => since(a) - since(b));
 	if (tab === "not_needed") return [{ label: "", items: oldestFirst }];
 	const groups: Group[] = [];
-	for (const [key, { label, keepEmpty }] of Object.entries(KIND_GROUPS)) {
+	for (const [key, label] of Object.entries(KIND_GROUPS)) {
 		const rows = oldestFirst.filter((i) => groupOf(i) === key);
-		if (keepEmpty || rows.length > 0) groups.push({ label, items: rows });
+		if (rows.length > 0) groups.push({ label, items: rows });
 	}
 	return groups;
 }
@@ -114,15 +114,10 @@ const canSend = (s: TicketStatus) => canApply(s, "send_started");
 export const sendable = (t: Ticket, text: string) =>
 	canSend(t.status) && text.trim() !== "" && text.length <= MAX_TEXT_LENGTH;
 
-// The thread as the reading column lays it out. The trigger and everything after it are read in full.
-// The few messages just before it show as one line each, and anything older waits behind a count.
-type Thread = { earlier: SlackMessage[]; recent: SlackMessage[]; open: SlackMessage[] };
-
-export function foldThread(t: Ticket, keep = 2): Thread {
-	const at = t.context.findIndex((m) => compareTs(m.ts, t.triggerTs) >= 0);
-	const before = t.context.slice(0, Math.max(0, at));
-	const cut = Math.max(0, before.length - keep);
-	return { earlier: before.slice(0, cut), recent: before.slice(cut), open: t.context.slice(before.length) };
+// Only fold history when we can identify the message that prompted the ticket.
+export function foldThread(t: Ticket) {
+	const at = Math.max(0, t.context.findIndex((m) => isTrigger(t, m)));
+	return { earlier: t.context.slice(0, at), open: t.context.slice(at) };
 }
 
 // What the toast offers after an action. Reopen always lands in 未対応, so it is only an exact undo

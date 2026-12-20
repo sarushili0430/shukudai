@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { slackText } from "./slackText.ts";
+import { slackParts, slackText } from "./slackText.ts";
 
 const ME = "UME";
 
@@ -37,6 +37,17 @@ describe("slackText", () => {
 	it("shows web links as label and URL, or the bare URL", () => {
 		expect(slackText("<https://example.com/a?b=1&amp;c=2|資料>", ME)).toBe("資料 (https://example.com/a?b=1&c=2)");
 		expect(slackText("<https://example.com>", ME)).toBe("https://example.com");
+	});
+
+	it("distinguishes actual destinations from labels and preserves Japanese punctuation", () => {
+		const raw = "<https://notion.so/a?x=1&amp;y=2|https://github.com/b>、https://figma.com/file。";
+		const parts = slackParts(raw, ME);
+		expect(parts.map((p) => p.url).filter(Boolean)).toEqual(["https://notion.so/a?x=1&y=2", "https://figma.com/file"]);
+		expect(parts.map((p) => p.text).join("")).toBe("https://github.com/b (https://notion.so/a?x=1&y=2)、https://figma.com/file。");
+	});
+
+	it("omits the hidden URL in a Slack date token", () => {
+		expect(slackParts("<!date^1797558071^{date_short}^https://notion.so/a|12月18日>", ME)).toEqual([{ text: "12月18日" }]);
 	});
 
 	it("decodes entities without turning escaped text into tokens", () => {

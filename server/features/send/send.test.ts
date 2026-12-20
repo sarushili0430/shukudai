@@ -80,7 +80,16 @@ describe("send", () => {
 		await performSend(h.db, h.runner, h.ticket.id, h.now);
 		expect(h.runner.calls.post).toBe(0);
 		expect(h.myPosts()).toEqual([]);
-		expect(getTicket(h.db, h.ticket.id)).toMatchObject({ status: "open", draft: "了解です", lastError: expect.any(String) });
+		expect(getTicket(h.db, h.ticket.id)).toMatchObject({
+			status: "open", draft: "了解です", draftAuthor: "user", lastError: expect.any(String),
+		});
+	});
+
+	it("keeps authorship on failure when sending an unchanged AI draft", async () => {
+		const h = await withOpenTicket({ failCheck: true });
+		startSend(h.db, h.ticket.id, h.ticket.draft!, h.now());
+		await performSend(h.db, h.runner, h.ticket.id, h.now);
+		expect(getTicket(h.db, h.ticket.id)).toMatchObject({ status: "open", draftAuthor: "ai" });
 	});
 
 	it("flags a mismatch when Slack holds different text than was sent", async () => {

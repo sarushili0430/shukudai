@@ -33,6 +33,7 @@ function rowToTicket(r: Row): Ticket {
 		kind: strOrNull(r.kind!) as Ticket["kind"],
 		summary: strOrNull(r.summary!),
 		draft: strOrNull(r.draft!),
+		draftAuthor: strOrNull(r.draft_author!) as Ticket["draftAuthor"],
 		status: str(r.status!) as TicketStatus,
 		snoozeUntil: numOrNull(r.snooze_until!),
 		sentText: strOrNull(r.sent_text!),
@@ -131,6 +132,7 @@ const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
 	kind: "kind",
 	summary: "summary",
 	draft: "draft",
+	draftAuthor: "draft_author",
 	sentText: "sent_text",
 	sentTs: "sent_ts",
 	sendMismatch: "send_mismatch",
@@ -146,6 +148,8 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 	if (!current) return { ok: false, reason: "not_found" };
 	const patch = transition(current.status, event);
 	if (!patch) return { ok: false, reason: "rejected" };
+	// A direct send can pin different text without saving a draft first. Keep its author on failure.
+	if (event.type === "send_started" && event.text !== current.draft) patch.draftAuthor = "user";
 	// One live ticket per conversation: a ticket coming back (reopen) yields to one that took its place.
 	if (!CLAIMS_CONVERSATION.includes(current.status) && CLAIMS_CONVERSATION.includes(patch.status)) {
 		const owner = existingTickets(db).claimed.get(conversationKey(current));
@@ -164,7 +168,10 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 export function updateDraft(db: Db, id: TicketId, draft: string, now: number): boolean {
 	const editable = [...DRAFT_EDITABLE];
 	const res = db
-		.prepare(`UPDATE tickets SET draft = ?, updated_at = ? WHERE id = ? AND status IN (${editable.map(() => "?").join(",")})`)
+		.prepare(
+			`UPDATE tickets SET draft = ?, draft_author = 'user', updated_at = ?
+			WHERE id = ? AND status IN (${editable.map(() => "?").join(",")})`,
+		)
 		.run(draft, now, id, ...editable);
 	return res.changes === 1;
 }
