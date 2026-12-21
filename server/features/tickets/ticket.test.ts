@@ -88,17 +88,13 @@ describe("drafted research", () => {
 	const drafted = (kind: "reply" | "action" | "none", research: string | null) =>
 		transition("drafting", { type: "drafted", kind, summary: "s", draft: "d", research });
 
-	it("queues research for an action ticket the draft step marked", () => {
-		expect(drafted("action", " 前回の結論 ")?.research).toEqual({
-			status: "pending",
-			question: "前回の結論",
-			attempts: 0,
-			lastError: null,
-		});
+	it("queues research for a reply or an action ticket the draft step marked", () => {
+		const pending = { status: "pending", question: "前回の結論", attempts: 0, lastError: null };
+		expect(drafted("action", " 前回の結論 ")?.research).toEqual(pending);
+		expect(drafted("reply", "前回の結論")?.research).toEqual(pending);
 	});
 
-	it("queues nothing for a reply, a none, or a blank question", () => {
-		expect(drafted("reply", "調べる")?.research).toBeNull();
+	it("queues nothing for a none or a blank question", () => {
 		expect(drafted("none", "調べる")?.research).toBeNull();
 		expect(drafted("action", "  ")?.research).toBeNull();
 		expect(drafted("action", null)?.research).toBeNull();

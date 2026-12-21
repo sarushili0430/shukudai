@@ -33,7 +33,7 @@ claude -p は 6 種類。どれも ClaudeRunner 経由で呼ぶ
            ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
            ├─ threads     読み取りツールだけ許可。新しい候補の会話だけを読む
            ├─ draft       ツールなし。仕分け・要約・返信案と、調べることを返す
-           ├─ research    フックがコネクターの読み取りツールだけを通す。調査タスクを下調べする
+           ├─ research    フックがコネクターの読み取りツールだけを通す。返事や作業に要る事実を下調べする
            ├─ check       読み取りツールだけ許可。送信前に自分の投稿を探す
            └─ post        送信ツールだけ許可。宛先と文面だけを受け取る
 ```
@@ -201,9 +201,9 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 
 ## 下調べ
 
-`action` のうち作業の中心が調べ物のものは、AI が先に資料を探し、まとめと見た資料をチケットに付ける。返信案には使わず、読む欄の会話と返信案のあいだに表示する。
+返事や作業に要る事実がコネクターで分かりそうなチケット（日程調整の空き、前回の結論、PR の影響範囲など）は、AI が先に資料を探し、まとめと見た資料をチケットに付ける。返信案には使わず、読む欄の会話と返信案のあいだに表示する。
 
-- draft は、該当するチケットにだけ `research`（調べること、1〜2 文）を返す。`kind` が `action` のときだけ、`drafted` で `research_json` に `{ status: "pending", question, attempts: 0 }` を書く。
+- draft は、該当するチケットにだけ `research`（調べること、1〜2 文）を返す。`kind` が `reply` か `action` のとき、`drafted` で `research_json` に `{ status: "pending", question, attempts: 0 }` を書く。
 - 下調べはチケットの状態遷移の外にある。`pending` から `done` か `failed` へ進み、`open` と `snoozed` のチケットだけを調べる。書き換えは `research_json` が `pending` のときだけ通る。
 - 失敗しても `pending` のまま次の sync でやり直し、3 回（`MAX_RESEARCH_ATTEMPTS`）失敗したら `failed` にする。どの情報源にも届かなかった run（`searched` が空）も、`claude -p` が例外で終わった run も、失敗に数える。
 - 下調べの失敗はチケットの `research_json` にだけ残す。`sync_runs.error` には書かず、sync の結果のエラーにもしない。画面の「返信案の作成に失敗」の表示は返信案だけのもの。
