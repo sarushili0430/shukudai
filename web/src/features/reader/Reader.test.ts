@@ -66,7 +66,9 @@ it("shows what the AI looked up, with links only to the documents it cited", asy
 		expect(done).toContain("15% で仮決定");
 		expect(done).toContain('<a href="https://docs.google.com/document/d/x" target="_blank" rel="noreferrer">議事録</a>');
 		expect(done).toContain("口頭の話");
-		expect(done).toContain("正式決定か");
+		for (const gone of ["正式決定か", "自分で確かめること", "仮決定と記載", "見た資料", "前回の結論</p>"]) {
+			expect(done).not.toContain(gone);
+		}
 		expect(done).toContain("Slack・Google Driveを調べました");
 		const t = read();
 		if (t.research?.status !== "done") throw new Error("expected a finished research");
