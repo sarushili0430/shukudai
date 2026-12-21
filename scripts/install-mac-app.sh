@@ -35,6 +35,7 @@ fi
 
 scripts/pnpm.sh install --frozen-lockfile
 scripts/pnpm.sh build
+git rev-parse HEAD >web/dist/commit # what scripts/deploy.sh compares origin/main with
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD/AppIcon.iconset"
 
@@ -42,6 +43,7 @@ swiftc -O -o "$APP/Contents/MacOS/Shukudai" "$REPO/mac/main.swift"
 cp "$REPO/mac/Info.plist" "$APP/Contents/Info.plist"
 plutil -insert ShukudaiRepo -string "$REPO" "$APP/Contents/Info.plist"
 plutil -insert ShukudaiNode -string "$NODE" "$APP/Contents/Info.plist"
+plutil -insert ShukudaiCommit -string "$(git rev-parse HEAD)" "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 ICON="$REPO/assets/icon/shukudai-icon.png"
