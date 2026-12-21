@@ -112,12 +112,11 @@ describe("createClaudeRunner research", () => {
 				error: null,
 				findings: "15% で仮決定",
 				docs: [
-					{ title: "スレッド", url: permalink, source: "slack", note: "仮決定" },
-					{ title: "フォーム", url: secretForm, source: "drive", note: "" },
-					{ title: "検索", url: echoed, source: "gmail", note: "" },
-					{ title: "仕様書", url: linked, source: "slack", note: "" },
+					{ title: "スレッド", url: permalink, source: "slack" },
+					{ title: "フォーム", url: secretForm, source: "drive" },
+					{ title: "検索", url: echoed, source: "gmail" },
+					{ title: "仕様書", url: linked, source: "slack" },
 				],
-				openQuestions: [],
 				searched: ["gmail", "drive"],
 			};
 			const decisions = join(dir, "decisions.json");
@@ -179,12 +178,11 @@ describe("createClaudeRunner research", () => {
 				ok: true,
 				findings: "15% で仮決定",
 				docs: [
-					{ title: "スレッド", url: permalink, source: "slack", note: "仮決定" },
-					{ title: "フォーム", url: null, source: "drive", note: "" },
-					{ title: "検索", url: null, source: "gmail", note: "" },
-					{ title: "仕様書", url: linked, source: "notion", note: "" },
+					{ title: "スレッド", url: permalink, source: "slack" },
+					{ title: "フォーム", url: null, source: "drive" },
+					{ title: "検索", url: null, source: "gmail" },
+					{ title: "仕様書", url: linked, source: "notion" },
 				],
-				openQuestions: [],
 				searched: ["slack", "notion"],
 			});
 		} finally {

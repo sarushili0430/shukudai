@@ -96,22 +96,18 @@ export function demoSlack(now: number): FakeSlack {
 						title: "料金検討会 議事録 2026-11-28",
 						url: "https://docs.google.com/document/d/fake-pricing-minutes/edit",
 						source: "drive",
-						note: "15% 引きで仮決定、20% 案は粗利の理由で見送りと記載",
 					},
 					{
 						title: "#product のスレッド「年間プランどうする？」",
 						url: "https://fake.slack.com/archives/C11PRODUCT/p1764300000000100",
 						source: "slack",
-						note: "競合の改定を待ってから正式決定する、という佐藤さんの発言",
 					},
 					{
 						title: "料金シミュレーション.xlsx",
 						url: "https://docs.google.com/spreadsheets/d/fake-pricing-sim/edit",
 						source: "drive",
-						note: "割引率ごとの粗利試算。15% で 41%、20% で 37%",
 					},
 				],
-				openQuestions: ["競合 2 社の改定は出たか（資料には 12 月以降の記録がない）", "15% のまま正式決定してよいか"],
 			},
 		}),
 		m(DM_TANAKA, TANAKA, 3 * 60, "明日の打ち合わせ、14時からに変更できますか？", {

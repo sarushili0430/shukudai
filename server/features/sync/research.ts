@@ -51,8 +51,8 @@ export async function researchPending(
 
 function outcome(pending: PendingResearch, result: ResearchRunResult, at: number): Research {
 	if (result.ok && result.searched.length > 0) {
-		const { findings, docs, openQuestions, searched } = result;
-		return { status: "done", question: pending.question, findings, docs, openQuestions, searched, at };
+		const { findings, docs, searched } = result;
+		return { status: "done", question: pending.question, findings, docs, searched, at };
 	}
 	const error = result.ok ? "どのコネクターにも届きませんでした" : result.error;
 	const attempts = pending.attempts + 1;

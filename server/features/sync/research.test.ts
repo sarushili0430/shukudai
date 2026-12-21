@@ -20,8 +20,7 @@ describe("research", () => {
 				ok: true,
 				searched: ["slack", "drive"],
 				findings: "15% で仮決定",
-				docs: [{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive", note: "仮決定" }],
-				openQuestions: ["正式決定か"],
+				docs: [{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive" }],
 			},
 		});
 		const out = await runSync(h.deps);
@@ -31,8 +30,7 @@ describe("research", () => {
 			status: "done",
 			question: "前回の結論",
 			findings: "15% で仮決定",
-			docs: [{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive", note: "仮決定" }],
-			openQuestions: ["正式決定か"],
+			docs: [{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive" }],
 			searched: ["slack", "drive"],
 			at: h.now(),
 		});
@@ -50,7 +48,6 @@ describe("research", () => {
 				searched: ["calendar"],
 				findings: "12/24 15時は空き、12/25 10時は定例と重なる",
 				docs: [],
-				openQuestions: [],
 			},
 		});
 		await runSync(h.deps);
@@ -111,7 +108,7 @@ describe("research", () => {
 
 	it("counts a run that reached no connector as a failed attempt", async () => {
 		const h = harness();
-		const nothing = { ok: true as const, searched: [], findings: "何も見つかりませんでした", docs: [], openQuestions: [] };
+		const nothing = { ok: true as const, searched: [], findings: "何も見つかりませんでした", docs: [] };
 		h.say({ ...asked("問い"), minutesAgo: 10, researchHint: nothing });
 		for (let i = 1; i < MAX_RESEARCH_ATTEMPTS; i++) {
 			await runSync(h.deps);

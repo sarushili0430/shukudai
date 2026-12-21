@@ -49,10 +49,9 @@ it("shows what the AI looked up, with links only to the documents it cited", asy
 				searched: ["slack", "drive"],
 				findings: "15% で仮決定",
 				docs: [
-					{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive", note: "仮決定と記載" },
-					{ title: "口頭の話", url: null, source: null, note: "" },
+					{ title: "議事録", url: "https://docs.google.com/document/d/x", source: "drive" },
+					{ title: "口頭の話", url: null, source: null },
 				],
-				openQuestions: ["正式決定か"],
 			},
 		});
 		await runSync({ ...h.deps, researchPerSync: 0 });
@@ -66,7 +65,7 @@ it("shows what the AI looked up, with links only to the documents it cited", asy
 		expect(done).toContain("15% で仮決定");
 		expect(done).toContain('<a href="https://docs.google.com/document/d/x" target="_blank" rel="noreferrer">議事録</a>');
 		expect(done).toContain("口頭の話");
-		for (const gone of ["正式決定か", "自分で確かめること", "仮決定と記載", "見た資料", "前回の結論</p>"]) {
+		for (const gone of ["自分で確かめること", "見た資料", "research-question", "research-note"]) {
 			expect(done).not.toContain(gone);
 		}
 		expect(done).toContain("Slack・Google Driveを調べました");

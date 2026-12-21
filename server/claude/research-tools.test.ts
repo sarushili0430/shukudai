@@ -217,11 +217,10 @@ describe("parseResearch", () => {
 		error: null,
 		findings: " 15% で仮決定 ",
 		docs: [
-			{ title: " 議事録 ", url: " https://docs.google.com/document/d/x/edit ", source: "slack", note: " 仮決定 " },
-			{ title: "スレッド", url: "", source: "slack", note: "" },
-			{ title: "  ", url: null, source: null, note: "" },
+			{ title: " 議事録 ", url: " https://docs.google.com/document/d/x/edit ", source: "slack" },
+			{ title: "スレッド", url: "", source: "slack" },
+			{ title: "  ", url: null, source: null },
 		],
-		openQuestions: ["正式決定してよいか", " "],
 	};
 
 	it("trims the model's answer and drops empty entries, leaving urls to the runner", () => {
@@ -229,10 +228,9 @@ describe("parseResearch", () => {
 			ok: true,
 			findings: "15% で仮決定",
 			docs: [
-				{ title: "議事録", url: "https://docs.google.com/document/d/x/edit", source: "slack", note: "仮決定" },
-				{ title: "スレッド", url: null, source: "slack", note: "" },
+				{ title: "議事録", url: "https://docs.google.com/document/d/x/edit", source: "slack" },
+				{ title: "スレッド", url: null, source: "slack" },
 			],
-			openQuestions: ["正式決定してよいか"],
 		});
 	});
 
@@ -242,7 +240,7 @@ describe("parseResearch", () => {
 });
 
 describe("keepSeenUrls", () => {
-	const doc = (url: string | null, source: ResearchSource | null = null) => ({ title: "t", url, source, note: "" });
+	const doc = (url: string | null, source: ResearchSource | null = null) => ({ title: "t", url, source });
 	const kept = (url: string, response: unknown, input: unknown = {}) => keepSeenUrls([doc(url, "gmail")], [{ input, response }], [])[0];
 
 	it("keeps a url that a tool returned, and takes the mark from its host", () => {
