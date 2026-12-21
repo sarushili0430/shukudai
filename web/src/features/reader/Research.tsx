@@ -2,10 +2,8 @@ import type { ResearchDoc } from "../../../../server/features/tickets/ticket.ts"
 import type { Ticket } from "../../api.ts";
 import { IconSpark } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
-import { SERVICES } from "../../ui/services.ts";
-import { clock } from "../../ui/time.ts";
 
-export function Research({ ticket: t, now }: { ticket: Ticket; now: number }) {
+export function Research({ ticket: t }: { ticket: Ticket }) {
 	const r = t.research;
 	if (r === null) return null;
 	return (
@@ -14,7 +12,6 @@ export function Research({ ticket: t, now }: { ticket: Ticket; now: number }) {
 				<IconSpark />
 				AIの下調べ
 			</p>
-			<p className="research-question">{r.question}</p>
 			{r.status === "pending" && (
 				<p className="research-wait">
 					{t.status !== "open" && t.status !== "snoozed"
@@ -28,27 +25,7 @@ export function Research({ ticket: t, now }: { ticket: Ticket; now: number }) {
 			{r.status === "done" && (
 				<>
 					<p className="research-findings">{r.findings}</p>
-					{r.docs.length > 0 && (
-						<>
-							<h3>見た資料 {r.docs.length}件</h3>
-							<ol className="research-docs">{r.docs.map(doc)}</ol>
-						</>
-					)}
-					{r.openQuestions.length > 0 && (
-						<>
-							<h3>自分で確かめること</h3>
-							<ul className="research-open">
-								{r.openQuestions.map((q) => (
-									<li key={q}>{q}</li>
-								))}
-							</ul>
-						</>
-					)}
-					{r.searched.length > 0 && (
-						<p className="research-foot">
-							{r.searched.map((s) => SERVICES[s].name).join("・")}を調べました（{clock(r.at, now)}）
-						</p>
-					)}
+					{r.docs.length > 0 && <ol className="research-docs" aria-label="引用元">{r.docs.map(doc)}</ol>}
 				</>
 			)}
 		</section>
@@ -68,7 +45,6 @@ function doc(d: ResearchDoc, index: number) {
 					d.title
 				)}
 			</span>
-			{d.note && <span className="research-note">{d.note}</span>}
 		</li>
 	);
 }

@@ -53,7 +53,7 @@ export type ThreadsResult = { ok: true; conversations: ConversationRead[] } | { 
 export type DraftOutput = { ticketId: TicketId; kind: TicketKind; summary: string; draft: string; research: string | null };
 export type DraftResult = { ok: true; drafts: DraftOutput[] } | { ok: false; error: string };
 
-type ResearchFindings = { findings: string; docs: ResearchDoc[]; openQuestions: string[] };
+type ResearchFindings = { findings: string; docs: ResearchDoc[] };
 export type ResearchResult = ({ ok: true; searched: ResearchSource[] } & ResearchFindings) | { ok: false; error: string };
 
 // What the read-only check run found: my messages after the trigger in the reply conversation.
@@ -146,11 +146,9 @@ const researchWire = z.object({
 					.nullable()
 					.describe("its url or Slack permalink exactly as the tool returned it; for a Drive file known only by id, https://drive.google.com/open?id=<id>; else null"),
 				source: z.enum(RESEARCH_SOURCE_IDS).nullable().describe("the connector it was found through"),
-				note: z.string().describe("what in it bears on the question, one Japanese sentence"),
 			}),
 		)
 		.describe("every document actually opened or found in search results and used, most relevant first"),
-	openQuestions: z.array(z.string()).describe("what the user must decide or check, because the documents do not settle it"),
 });
 
 const checkWire = z.object({
@@ -249,7 +247,6 @@ const toDoc = (d: z.infer<typeof researchWire>["docs"][number]): ResearchDoc => 
 	title: d.title.trim(),
 	url: d.url?.trim() || null,
 	source: d.source,
-	note: d.note.trim(),
 });
 
 export function parseResearch(raw: unknown): ({ ok: true } & ResearchFindings) | { ok: false; error: string } {
@@ -261,7 +258,6 @@ export function parseResearch(raw: unknown): ({ ok: true } & ResearchFindings) |
 		ok: true,
 		findings: w.findings.trim(),
 		docs: w.docs.filter((d) => d.title.trim() !== "").slice(0, MAX_DOCS).map(toDoc),
-		openQuestions: w.openQuestions.map((q) => q.trim()).filter((q) => q !== ""),
 	};
 }
 

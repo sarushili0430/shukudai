@@ -86,7 +86,7 @@ export function Reader(props: Props) {
 					)}
 				</header>
 				<Thread ticket={t} me={props.me} now={now} />
-				<Research ticket={t} now={now} />
+				<Research ticket={t} />
 				{finished ? <Outcome {...props} /> : t.status === "not_needed" ? <Verdict {...props} /> : <Draft {...props} />}
 			</div>
 		</section>

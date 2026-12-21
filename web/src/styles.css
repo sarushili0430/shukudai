@@ -1086,13 +1086,6 @@ time,
 	color: var(--shu);
 }
 
-.research-question {
-	margin: 4px 0 0;
-	color: var(--ink-2);
-	font-size: 13px;
-	overflow-wrap: anywhere;
-}
-
 .research-findings {
 	margin: 12px 0 0;
 	white-space: pre-wrap;
@@ -1103,23 +1096,13 @@ time,
 	line-height: 1.9;
 }
 
-.research h3 {
-	margin: 18px 0 6px;
-	color: var(--ink-2);
-	font-size: 12px;
-	font-weight: 600;
-}
-
-.research-docs,
-.research-open {
-	margin: 0;
+.research-docs {
+	margin: 12px 0 0;
 	padding: 0;
 	list-style: none;
 }
 
 .research-docs li {
-	display: grid;
-	gap: 1px;
 	padding: 6px 0;
 }
 
@@ -1149,36 +1132,6 @@ time,
 
 .research-doc-title a:hover {
 	text-decoration-color: currentColor;
-}
-
-.research-note {
-	padding-left: 23px;
-	color: var(--ink-2);
-	font-size: 13px;
-	overflow-wrap: anywhere;
-}
-
-.research-open li {
-	position: relative;
-	padding: 3px 0 3px 16px;
-	overflow-wrap: anywhere;
-}
-
-.research-open li::before {
-	content: "";
-	position: absolute;
-	left: 3px;
-	top: 0.85em;
-	width: 6px;
-	height: 6px;
-	border: 1.5px solid var(--shu);
-	border-radius: 2px;
-}
-
-.research-foot {
-	margin: 14px 0 0;
-	color: var(--ink-3);
-	font-size: 12px;
 }
 
 .research-wait {

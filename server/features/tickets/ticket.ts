@@ -20,7 +20,7 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 export type ResearchSource = "slack" | "drive" | "gmail" | "calendar" | "github" | "notion";
 
-export type ResearchDoc = { title: string; url: string | null; source: ResearchSource | null; note: string };
+export type ResearchDoc = { title: string; url: string | null; source: ResearchSource | null };
 
 export type PendingResearch = { status: "pending"; question: string; attempts: number; lastError: string | null };
 export type Research =
@@ -30,7 +30,6 @@ export type Research =
 			question: string;
 			findings: string;
 			docs: ResearchDoc[];
-			openQuestions: string[];
 			searched: ResearchSource[];
 			at: number;
 	  }

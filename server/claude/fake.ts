@@ -147,7 +147,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		async research(input) {
 			calls.research++;
 			const hint = slack.messages.find((m) => m.ts === input.triggerTs)?.researchHint;
-			const fallback = { findings: `「${input.question}」について調べました。`, docs: [], openQuestions: [] };
+			const fallback = { findings: `「${input.question}」について調べました。`, docs: [] };
 			return ran(hint ?? { ok: true, searched: ["slack"], ...fallback });
 		},
 
