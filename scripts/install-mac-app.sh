@@ -63,10 +63,14 @@ if [[ $INSTALL == 0 ]]; then
 fi
 
 WAS_OPEN=0
-if pgrep -xq Shukudai; then
+# -a: pgrep skips its own ancestors, and 宿題.app is one when its deploy.sh runs this script.
+if pgrep -axq Shukudai; then
 	WAS_OPEN=1
 	osascript -e 'quit app id "com.shukudai.app"'
-	sleep 1
+	for _ in {1..50}; do
+		pgrep -axq Shukudai || break
+		sleep 0.2
+	done
 fi
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"
