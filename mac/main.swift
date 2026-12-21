@@ -1,4 +1,5 @@
-// 宿題.app: starts the shukudai server when it opens and stops it when it quits, so nothing syncs while the app is closed.
+// 宿題.app: updates the checkout and starts the shukudai server when it opens, and stops the server when it quits,
+// so nothing syncs while the app is closed.
 // Closing the window quits the app.
 // Links that leave the server open in the default browser.
 import AppKit
@@ -13,6 +14,10 @@ let node = Bundle.main.object(forInfoDictionaryKey: "ShukudaiNode") as! String
 let logs = (environment["SHUKUDAI_HOME"] ?? NSString(string: "~/.shukudai").expandingTildeInPath) + "/logs"
 // A server that dies sooner than this after starting is broken, not restarted by deploy: show the error instead of looping.
 let minUptime: TimeInterval = 10
+// The node the app was installed with comes first, so scripts that run pnpm through npx use it too.
+let childEnvironment = environment.merging([
+	"PATH": "\(URL(fileURLWithPath: node).deletingLastPathComponent().path):\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+]) { _, new in new }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
 	private var window: NSWindow!
@@ -41,7 +46,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 		window.setFrameAutosaveName("Main")
 		window.makeKeyAndOrderFront(nil)
 
-		openWhenServerAnswers()
+		showMessage("宿題を開いています…")
+		Task {
+			await update()
+			openWhenServerAnswers()
+		}
 	}
 
 	func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -49,6 +58,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 	}
 
 	// MARK: Server
+
+	// scripts/deploy.sh brings the checkout to the latest main that passed CI. When it refuses, for example offline or
+	// while CI still runs, the app opens the code it already has.
+	private func update() async {
+		let process = Process()
+		process.executableURL = URL(fileURLWithPath: "/bin/bash")
+		process.arguments = ["\(repo)/scripts/deploy.sh"]
+		process.currentDirectoryURL = URL(fileURLWithPath: repo)
+		process.environment = childEnvironment
+		process.standardOutput = appendingLog("deploy.log")
+		process.standardError = process.standardOutput
+		await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+			process.terminationHandler = { _ in done.resume() }
+			do { try process.run() } catch { done.resume() }
+		}
+	}
 
 	private func openWhenServerAnswers() {
 		showMessage("宿題を開いています…")
@@ -83,8 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 		process.executableURL = URL(fileURLWithPath: node)
 		process.arguments = ["\(repo)/server/index.ts"]
 		process.currentDirectoryURL = URL(fileURLWithPath: repo)
-		var env = environment
-		env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+		var env = childEnvironment
 		env["SHUKUDAI_EXIT_WITH_STDIN"] = "1"
 		process.environment = env
 		process.standardInput = Pipe()
