@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
 # Installs dependencies, builds the web UI, then builds 宿題.app (mac/main.swift, mac/Info.plist, assets/icon) and
 # installs it in ~/Applications. The app runs this checkout's server with this node while it is open.
-#   --no-install  build into mac/build without installing
+# It builds in a temporary folder that Spotlight does not index, so ~/Applications holds the only 宿題.app.
+#   --no-install  build without installing, and print where the app is
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD="$REPO/mac/build"
+BUILD="$(mktemp -d)"
 APP="$BUILD/宿題.app"
 DEST="$HOME/Applications/宿題.app"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 cd "$REPO" # so nodenv reads .node-version
 
 INSTALL=1
 if [[ "${1:-}" == "--no-install" ]]; then INSTALL=0; fi
+if [[ $INSTALL == 1 ]]; then trap 'rm -rf "$BUILD"' EXIT; fi
+
+# Earlier versions built into mac/build, where Launchpad and Spotlight listed a 宿題 for every checkout.
+if [[ -d "$REPO/mac/build" ]]; then
+	"$LSREGISTER" -u "$REPO/mac/build/宿題.app" 2>/dev/null || true
+	rm -rf "$REPO/mac/build"
+fi
 
 NODE="${SHUKUDAI_NODE:-$(command -v node)}"
 # A nodenv shim picks its version from the directory it runs in; the app should run the real binary.
@@ -27,7 +36,6 @@ fi
 scripts/pnpm.sh install --frozen-lockfile
 scripts/pnpm.sh build
 
-rm -rf "$BUILD"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUILD/AppIcon.iconset"
 
 swiftc -O -o "$APP/Contents/MacOS/Shukudai" "$REPO/mac/main.swift"
@@ -59,5 +67,6 @@ fi
 mkdir -p "$HOME/Applications"
 rm -rf "$DEST"
 cp -R "$APP" "$DEST"
+"$LSREGISTER" -f "$DEST"
 echo "installed $DEST"
 echo "open it from Launchpad or Spotlight (宿題), then keep it in the Dock"
