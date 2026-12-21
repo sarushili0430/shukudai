@@ -24,6 +24,8 @@ const envSchema = z.object({
 	// How long an unfinished sync run blocks the next one while its process still lives.
 	SHUKUDAI_SYNC_TIMEOUT_MIN: z.coerce.number().positive().default(60),
 	SHUKUDAI_FAKE_FAIL_COLLECT_AFTER: z.coerce.number().int().min(0).optional(),
+	// Set by 宿題.app, which holds the other end of stdin.
+	SHUKUDAI_EXIT_WITH_STDIN: z.enum(["0", "1"]).default("0"),
 });
 
 export function loadConfig(env: NodeJS.ProcessEnv) {
@@ -52,6 +54,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
 			timeoutMs: e.SHUKUDAI_CLAUDE_TIMEOUT_MIN * 60_000,
 		},
 		fakeFailCollectAfter: e.SHUKUDAI_FAKE_FAIL_COLLECT_AFTER ?? null,
+		exitWithStdin: e.SHUKUDAI_EXIT_WITH_STDIN === "1",
 	};
 }
 type Config = ReturnType<typeof loadConfig>;

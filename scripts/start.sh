@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the prerequisites, installs, builds and starts shukudai in the foreground, then opens it in the browser.
-# If shukudai already answers on the port (e.g. the launchd agent), it only opens the browser.
+# If shukudai already answers on the port (e.g. 宿題.app is open), it only opens the browser.
 #   --fake     use the fake claude and in-memory demo tickets; defaults to port 4871 so it runs beside the real server
 #   --no-open  do not open the browser
 set -euo pipefail
