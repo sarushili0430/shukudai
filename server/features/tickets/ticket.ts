@@ -142,7 +142,7 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 
 function researchFor(e: EventOf<"drafted">): PendingResearch | null {
 	const question = e.research?.trim();
-	if (e.kind !== "action" || !question) return null;
+	if (e.kind === "none" || !question) return null;
 	return { status: "pending", question, attempts: 0, lastError: null };
 }
 

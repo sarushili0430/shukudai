@@ -128,7 +128,7 @@ const draftWire = z.object({
 			research: z
 				.string()
 				.nullable()
-				.describe("for an action ticket that mostly means looking things up: what to look up, in one or two Japanese sentences; else null"),
+				.describe("for a reply or action ticket that needs facts from the user's Slack, Drive, Gmail, Calendar, GitHub or Notion: what to look up, in one or two Japanese sentences; else null"),
 		}),
 	),
 });
