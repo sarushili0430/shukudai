@@ -832,7 +832,8 @@ kbd {
 .kind,
 .from,
 .msg-head,
-.earlier summary {
+.earlier summary,
+.research-docs summary {
 	display: flex;
 	align-items: center;
 }
@@ -931,7 +932,8 @@ kbd {
 	border-block: 1px solid var(--line);
 }
 
-.earlier summary {
+.earlier summary,
+.research-docs summary {
 	width: fit-content;
 	gap: 7px;
 	padding: 5px 8px;
@@ -943,16 +945,19 @@ kbd {
 	list-style: none;
 }
 
-.earlier summary::-webkit-details-marker {
+.earlier summary::-webkit-details-marker,
+.research-docs summary::-webkit-details-marker {
 	display: none;
 }
 
-.earlier summary:hover {
+.earlier summary:hover,
+.research-docs summary:hover {
 	background: var(--hover);
 	color: var(--ink);
 }
 
-.earlier[open] summary .icon:last-child {
+.earlier[open] summary .icon:last-child,
+.research-docs[open] summary .icon:last-child {
 	transform: rotate(180deg);
 }
 
@@ -1097,7 +1102,11 @@ time,
 }
 
 .research-docs {
-	margin: 12px 0 0;
+	margin-top: 8px;
+}
+
+.research-docs ol {
+	margin: 4px 0 0;
 	padding: 0;
 	list-style: none;
 }

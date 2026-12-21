@@ -1,6 +1,6 @@
 import type { ResearchDoc } from "../../../../server/features/tickets/ticket.ts";
 import type { Ticket } from "../../api.ts";
-import { IconSpark } from "../../ui/icons.tsx";
+import { IconDown, IconSpark } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 
 export function Research({ ticket: t }: { ticket: Ticket }) {
@@ -25,7 +25,15 @@ export function Research({ ticket: t }: { ticket: Ticket }) {
 			{r.status === "done" && (
 				<>
 					<p className="research-findings">{r.findings}</p>
-					{r.docs.length > 0 && <ol className="research-docs" aria-label="引用元">{r.docs.map(doc)}</ol>}
+					{r.docs.length > 0 && (
+						<details className="research-docs">
+							<summary>
+								引用元 {r.docs.length}件
+								<IconDown />
+							</summary>
+							<ol>{r.docs.map(doc)}</ol>
+						</details>
+					)}
 				</>
 			)}
 		</section>
