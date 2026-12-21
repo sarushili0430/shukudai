@@ -1134,12 +1134,6 @@ time,
 	text-decoration-color: currentColor;
 }
 
-.research-foot {
-	margin: 14px 0 0;
-	color: var(--ink-3);
-	font-size: 12px;
-}
-
 .research-wait {
 	margin: 10px 0 0;
 	color: var(--ink-3);

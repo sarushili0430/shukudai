@@ -2,10 +2,8 @@ import type { ResearchDoc } from "../../../../server/features/tickets/ticket.ts"
 import type { Ticket } from "../../api.ts";
 import { IconSpark } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
-import { SERVICES } from "../../ui/services.ts";
-import { clock } from "../../ui/time.ts";
 
-export function Research({ ticket: t, now }: { ticket: Ticket; now: number }) {
+export function Research({ ticket: t }: { ticket: Ticket }) {
 	const r = t.research;
 	if (r === null) return null;
 	return (
@@ -28,11 +26,6 @@ export function Research({ ticket: t, now }: { ticket: Ticket; now: number }) {
 				<>
 					<p className="research-findings">{r.findings}</p>
 					{r.docs.length > 0 && <ol className="research-docs" aria-label="引用元">{r.docs.map(doc)}</ol>}
-					{r.searched.length > 0 && (
-						<p className="research-foot">
-							{r.searched.map((s) => SERVICES[s].name).join("・")}を調べました（{clock(r.at, now)}）
-						</p>
-					)}
 				</>
 			)}
 		</section>
