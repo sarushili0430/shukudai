@@ -39,9 +39,28 @@ describe("research", () => {
 		expect(recentRuns(h.db)[0]).toMatchObject({ researched: 1, finishedAt: h.now() });
 	});
 
-	it("leaves reply tickets and unmarked action tickets alone, and starts no claude run for them", async () => {
+	it("looks into a scheduling reply the draft step marked", async () => {
 		const h = harness();
-		h.say({ ...asked("返事に調べ物は要らない", "reply"), minutesAgo: 10 });
+		h.say({
+			text: "<@UME> 来週の打ち合わせ、12/24 15時か 12/25 10時でご都合いかがですか",
+			draftHint: { kind: "reply", summary: "打ち合わせの日程調整", draft: "〇〇でお願いします", research: "12/24 15時と 12/25 10時の予定" },
+			minutesAgo: 10,
+			researchHint: {
+				ok: true,
+				searched: ["calendar"],
+				findings: "12/24 15時は空き、12/25 10時は定例と重なる",
+				docs: [],
+				openQuestions: [],
+			},
+		});
+		await runSync(h.deps);
+
+		expect(h.all()[0]!.research).toMatchObject({ status: "done", findings: "12/24 15時は空き、12/25 10時は定例と重なる" });
+	});
+
+	it("leaves unmarked tickets alone, and starts no claude run for them", async () => {
+		const h = harness();
+		h.say({ ...asked(undefined, "reply"), minutesAgo: 10 });
 		h.say({ ...asked(undefined), minutesAgo: 9 });
 		await runSync(h.deps);
 
