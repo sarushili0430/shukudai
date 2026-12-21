@@ -60,7 +60,9 @@ if [[ $INSTALL == 0 ]]; then
 	exit 0
 fi
 
+WAS_OPEN=0
 if pgrep -xq Shukudai; then
+	WAS_OPEN=1
 	osascript -e 'quit app id "com.shukudai.app"'
 	sleep 1
 fi
@@ -69,4 +71,8 @@ rm -rf "$DEST"
 cp -R "$APP" "$DEST"
 "$LSREGISTER" -f "$DEST"
 echo "installed $DEST"
-echo "open it from Launchpad or Spotlight (宿題), then keep it in the Dock"
+if [[ $WAS_OPEN == 1 ]]; then
+	open "$DEST"
+else
+	echo "open it from Launchpad or Spotlight (宿題), then keep it in the Dock"
+fi
