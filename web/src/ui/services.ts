@@ -1,4 +1,4 @@
-import { slackParts } from "./slackText.ts";
+import { linkUrls } from "./richText.ts";
 
 // Local artwork only. A workspace name or a private document URL must never reach an icon service.
 export const SERVICES = {
@@ -31,8 +31,8 @@ export function serviceFor(url: string) {
 
 export function linkedServices(text: string): Service[] {
 	const services = new Set<Service>();
-	for (const { url } of slackParts(text, null)) {
-		const service = url && serviceFor(url);
+	for (const url of linkUrls(text)) {
+		const service = serviceFor(url);
 		if (service) services.add(service);
 	}
 	return [...services];

@@ -62,7 +62,7 @@ export function demoSlack(now: number): FakeSlack {
 				draft: "承知しました！今日中に見てコメントしますね。",
 			},
 		}),
-		m(INFRA, SUZUKI, 8 * 60, "<@U0FAKEUSER1> 本番DBのバックアップ設定、保持期間が7日になっているので確認お願いします🙏", {
+		m(INFRA, SUZUKI, 8 * 60, "<@U0FAKEUSER1> 本番DBのバックアップ設定、保持期間が *7日* になっているので確認お願いします🙏\n• 対象: `prod-main`\n• 設定画面: https://console.aws.amazon.com/rds/home?region=ap-northeast-1#database:id=prod-main;is-cluster=false;tab=maintenance-and-backups\n> 監査では _30日以上_ が必要と言われています", {
 			mentionsMe: true,
 			draftHint: {
 				kind: "action",
@@ -84,13 +84,13 @@ export function demoSlack(now: number): FakeSlack {
 				kind: "action",
 				summary: "年間プランの割引率について、前回の検討結果をまとめる",
 				draft: "承知しました。前回の検討をまとめて、木曜中にここで共有します。",
-				research: "年間プランの割引率について、前回の検討で何が決まったか。決定事項と未決事項、その根拠資料",
+				research: "年間プランの割引率について、前回の検討でどう扱われたか。その経緯と根拠資料",
 			},
 			researchHint: {
 				ok: true,
 				searched: ["slack", "drive"],
 				findings:
-					"11/28 の料金検討会で、年間プランの割引率は「月額×12 の 15% 引き」で仮決定しています。20% 案も出ましたが、粗利が目標の 40% を下回るため見送られました。\n正式決定は「競合 2 社の改定を見てから」とされ、その後の結論は資料に見当たりません。",
+					"年間プランの割引率は、11/28 の料金検討会で「月額×12 の **15% 引き**」と仮に置かれています。正式に決めるのは競合 2 社の改定を見てから、という扱いで、その後の議論は資料に見当たりません。\n\n- 20% 案も出ましたが、粗利が目標の 40% を下回るとして見送られています。\n- 料金シミュレーションでは、15% 引きのときの粗利は 42% です。",
 				docs: [
 					{
 						title: "料金検討会 議事録 2026-11-28",

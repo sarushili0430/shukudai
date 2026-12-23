@@ -1028,9 +1028,7 @@ time,
 }
 
 .msg-text {
-	margin: 0;
 	overflow-wrap: anywhere;
-	white-space: pre-wrap;
 	font-size: 15px;
 	line-height: 1.9;
 }
@@ -1047,17 +1045,92 @@ time,
 	font-size: 12px;
 }
 
-.service-url {
-	display: inline-block;
-	max-width: 100%;
-	vertical-align: top;
-	word-break: break-all;
-	text-wrap: wrap;
+/* ---- rich text: Slack messages and research, with their mrkdwn or Markdown applied */
+
+.rich p,
+.rich ul,
+.rich blockquote,
+.rich pre {
+	margin: 0;
 }
 
-.service-url .service {
+.rich > * + *,
+.rich blockquote > * + * {
+	margin-top: 0.55em;
+}
+
+.rich p {
+	white-space: pre-wrap;
+}
+
+.rich ul {
+	padding: 0;
+	list-style: none;
+}
+
+.rich li {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 0.45em;
+}
+
+.rich-marker {
+	min-width: 0.8em;
+	color: var(--ink-3);
+	font-variant-numeric: tabular-nums;
+}
+
+.rich blockquote {
+	padding-left: 12px;
+	border-left: 3px solid var(--line-strong);
+	color: var(--ink-2);
+}
+
+.rich code {
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--chip);
+	font: 0.86em/1 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.rich pre {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--chip);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.rich pre code {
+	padding: 0;
+	background: none;
+	line-height: 1.6;
+}
+
+.emoji-name {
+	color: var(--ink-3);
+	font-size: 0.82em;
+}
+
+.rich strong {
+	font-weight: 650;
+}
+
+.rich-link {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--line-strong);
+	text-underline-offset: 3px;
+	word-break: break-all;
+}
+
+.rich-link:hover {
+	text-decoration-color: currentColor;
+}
+
+.rich-link .service {
 	display: inline-flex;
-	margin-inline: 2px 4px;
+	margin-inline: 1px 4px;
 	vertical-align: -0.14em;
 }
 
@@ -1093,7 +1166,6 @@ time,
 
 .research-findings {
 	margin: 12px 0 0;
-	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	word-break: auto-phrase;
 	text-wrap: pretty;
