@@ -45,16 +45,27 @@ describe("plainText", () => {
 		expect(plainText("> *大事* と _斜体_ と ~消し~ と `code`\n> 2行目", ME)).toBe("大事 と 斜体 と 消し と code\n2行目");
 	});
 
-	it("shows standard emoji codes as emoji, with skin tones, and a workspace's own emoji by name", () => {
+	it("shows standard emoji codes as emoji, with skin tones", () => {
 		expect(plainText(":round_pushpin:*週次*:round_pushpin: :pray: :+1::skin-tone-3: :heart:", ME)).toBe("📍週次📍 🙏 👍🏼 ❤\uFE0F");
-		expect(plainText("了解:ok_neko: :ok_neko::skin-tone-2:", ME)).toBe("了解:ok_neko: :ok_neko::skin-tone-2:");
-		expect(richBlocks("了解:ok_neko:", ME)).toEqual([
-			{ type: "para", lines: [[{ type: "text", text: "了解" }, { type: "emoji", name: "ok_neko" }]] },
+	});
+
+	it("leaves out a workspace's own emoji, with the space and the lines it took up", () => {
+		expect(plainText("了解:ok_neko: :ok_neko::skin-tone-2:", ME)).toBe("了解");
+		expect(plainText(":ok_neko: 了解 :ok_neko: です:pray:", ME)).toBe("了解 です🙏");
+		expect(plainText("https://a.com/x :ok_neko: *確認*", ME)).toBe("a.com/x 確認");
+		expect(plainText("一行目\n:ok_neko: :ok_neko:\n二行目\n• :ok_neko:\n• 項目", ME)).toBe("一行目\n二行目\n• 項目");
+		expect(richBlocks("*:alert_red: 重要*です", ME)).toEqual([
+			{ type: "para", lines: [[{ type: "strong", children: [{ type: "text", text: "重要" }] }, { type: "text", text: "です" }]] },
 		]);
 	});
 
+	it("names a workspace's own emoji when the message says nothing else", () => {
+		expect(plainText("> :ok_neko:", ME)).toBe(":ok_neko:");
+		expect(richBlocks("", ME)).toEqual([]);
+	});
+
 	it("leaves times, labels and code alone", () => {
-		expect(plainText("12:30:45 に ID:abc: と `:pray:`", ME)).toBe("12:30:45 に ID:abc: と :pray:");
+		expect(plainText("12:30:45 に ID:abc: と `:pray:` `:ok_neko:`", ME)).toBe("12:30:45 に ID:abc: と :pray: :ok_neko:");
 	});
 
 	it("decodes entities without turning escaped text into tokens", () => {

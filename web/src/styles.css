@@ -1127,11 +1127,6 @@ time,
 	line-height: 1.6;
 }
 
-.emoji-name {
-	color: var(--ink-3);
-	font-size: 0.82em;
-}
-
 .rich strong {
 	font-weight: 650;
 }

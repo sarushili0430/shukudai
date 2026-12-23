@@ -8,7 +8,6 @@ export type Inline =
 	| { type: "text"; text: string }
 	| { type: "link"; url: string; label: string | null }
 	| { type: "code"; text: string }
-	| { type: "emoji"; name: string }
 	| { type: "strong" | "em" | "strike"; children: Inline[] };
 
 type ListItem = { depth: number; marker: string; content: Inline[] };
@@ -22,7 +21,12 @@ export type Block =
 // Slack mrkdwn (*bold*, _italic_, ~strike~, > quote, • list, <url|label>) and the Markdown that research
 // writes (**bold**, - list, [label](url)) read the same way, so one parser serves both.
 export function richBlocks(raw: string, me: string | null): Block[] {
-	return blocks(unquoteWhole(formatTokens(raw, me).split("\n")));
+	const lines = unquoteWhole(formatTokens(raw, me).split("\n"));
+	const read = blocks(lines);
+	if (read.length > 0) return read;
+	// Nothing but a workspace's own emoji: their names say more than an empty message.
+	const names = lines.join(" ").trim();
+	return names ? [{ type: "para", lines: [[{ type: "text", text: names }]] }] : [];
 }
 
 export function plainText(raw: string, me: string | null): string {
@@ -147,20 +151,25 @@ function blocks(lines: string[]): Block[] {
 			const quoted: string[] = [];
 			for (; i < lines.length && QUOTE.test(lines[i]!); i++) quoted.push(lines[i]!.replace(QUOTE, ""));
 			i--;
-			out.push({ type: "quote", blocks: blocks(quoted) });
+			const inner = blocks(quoted);
+			if (inner.length) out.push({ type: "quote", blocks: inner });
 		} else if (listItem(line)) {
 			flush();
 			const items: ListItem[] = [];
-			for (let item; i < lines.length && (item = listItem(lines[i]!)); i++) items.push(item);
+			for (let item; i < lines.length && (item = listItem(lines[i]!)); i++) {
+				if (item.content.length) items.push(item);
+			}
 			i--;
-			out.push({ type: "list", items });
+			if (items.length) out.push({ type: "list", items });
 		} else {
 			const heading = HEADING.exec(start);
+			const content = inline(heading ? heading[1]! : line);
+			if (content.length === 0) continue;
 			if (heading) {
 				flush();
-				out.push({ type: "para", lines: [[{ type: "strong", children: inline(heading[1]!) }]] });
+				out.push({ type: "para", lines: [[{ type: "strong", children: content }]] });
 			} else {
-				para.push(inline(line));
+				para.push(content);
 			}
 		}
 	}
@@ -218,7 +227,7 @@ function inline(raw: string): Inline[] {
 		atoms.push(atom);
 		from = ATOM.lastIndex = end;
 	}
-	return emphasis(slotted + raw.slice(from), atoms);
+	return emphasis(readEmoji(slotted + raw.slice(from)), atoms);
 }
 
 function link(url: string, rawLabel: string | undefined): Inline {
@@ -226,14 +235,16 @@ function link(url: string, rawLabel: string | undefined): Inline {
 	return { type: "link", url: decode(url), label: label && !URLISH.test(label) ? label : null };
 }
 
-function emphasis(text: string, atoms: Inline[]): Inline[] {
+function emphasis(marked: string, atoms: Inline[]): Inline[] {
+	const text = marked.replace(DROPPED_AT_EDGE, "");
 	const out: Inline[] = [];
 	let from = 0;
 	for (const m of text.matchAll(EMPHASIS)) {
 		pushText(out, text.slice(from, m.index), atoms);
 		const [, double, single, em, strike] = m;
 		const type = strike !== undefined ? "strike" : em !== undefined ? "em" : "strong";
-		out.push({ type, children: emphasis(double ?? single ?? em ?? strike!, atoms) });
+		const children = emphasis(double ?? single ?? em ?? strike!, atoms);
+		if (children.length) out.push({ type, children });
 		from = m.index + m[0].length;
 	}
 	pushText(out, text.slice(from), atoms);
@@ -243,7 +254,7 @@ function emphasis(text: string, atoms: Inline[]): Inline[] {
 function pushText(out: Inline[], text: string, atoms: Inline[]) {
 	text.split(SLOT).forEach((piece, i) => {
 		if (i % 2) out.push(atoms[Number(piece)]!);
-		else if (piece) pushEmoji(out, decode(piece));
+		else pushPlain(out, decode(piece.replace(DROPPED_RUN, (run) => (/\s/.test(run) ? " " : ""))));
 	});
 }
 
@@ -265,25 +276,18 @@ function emojiChar(hex: string, tone: string | undefined): string {
 	return points.length === 1 && points[0]! < 0x1f000 ? `${char}\uFE0F` : char;
 }
 
-// A workspace's own emoji has no picture here, so it stays as its name.
-function pushEmoji(out: Inline[], text: string) {
-	let from = 0;
-	for (const m of text.matchAll(SHORTCODE)) {
-		const [full, name, tone] = m as unknown as [string, string, string | undefined];
+// A workspace's own emoji has no picture here, so it is left out. DROPPED marks its place until emphasis is
+// read, because "*:alert: 重要*" without the emoji would no longer be bold.
+const DROPPED = "\uE002";
+const DROPPED_AT_EDGE = /^\s*\uE002[\s\uE002]*|\s*\uE002[\s\uE002]*$/g;
+const DROPPED_RUN = /\s*\uE002[\s\uE002]*/g;
+
+function readEmoji(text: string): string {
+	return text.replace(SHORTCODE, (full, name: string, tone?: string) => {
 		const hex = EMOJI.get(name);
-		const before = text.slice(from, m.index);
-		if (hex) {
-			pushPlain(out, before + emojiChar(hex, tone));
-		} else if (!/[a-z]/.test(name)) {
-			pushPlain(out, before + full);
-		} else {
-			pushPlain(out, before);
-			out.push({ type: "emoji", name });
-			if (tone) pushPlain(out, `:skin-tone-${tone}:`);
-		}
-		from = m.index + full.length;
-	}
-	pushPlain(out, text.slice(from));
+		if (hex) return emojiChar(hex, tone);
+		return /[a-z]/.test(name) ? DROPPED : full;
+	});
 }
 
 function pushPlain(out: Inline[], text: string) {
@@ -307,7 +311,6 @@ function inlineText(nodes: Inline[]): string {
 		.map((n) => {
 			if (n.type === "text" || n.type === "code") return n.text;
 			if (n.type === "link") return n.label ?? shortUrl(n.url);
-			if (n.type === "emoji") return `:${n.name}:`;
 			return inlineText(n.children);
 		})
 		.join("");
