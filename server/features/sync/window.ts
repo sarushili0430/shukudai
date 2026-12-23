@@ -1,19 +1,22 @@
 // All values here are unix seconds, the unit Slack search takes.
-const INITIAL_LOOKBACK_SEC = 3 * 24 * 60 * 60;
+const DAY_SEC = 24 * 60 * 60;
+const INITIAL_LOOKBACK_SEC = 3 * DAY_SEC;
 // Search indexing lags, so each window reaches back past the previous one.
 export const OVERLAP_SEC = 15 * 60;
-// How far the catch-up on @channel and @here looks. Surveys and paperwork often stay open for weeks.
-export const BROADCAST_CATCH_UP_SEC = 30 * 24 * 60 * 60;
+// How far the catch-up on @channel and @here looks.
+export const CATCH_UP_SEC = 14 * DAY_SEC;
 
-// broadcastsAfterSec is where the @channel and @here searches start: afterSec, or earlier on a catch-up.
-export type SearchWindow = { afterSec: number; beforeSec: number; broadcastsAfterSec: number };
+export type SearchWindow = { afterSec: number; beforeSec: number };
 
-export function searchWindow(lastSearchedUntilSec: number | null, nowSec: number, catchUpOnBroadcasts: boolean): SearchWindow {
-	const afterSec = lastSearchedUntilSec === null ? nowSec - INITIAL_LOOKBACK_SEC : lastSearchedUntilSec - OVERLAP_SEC;
-	const broadcastsAfterSec = catchUpOnBroadcasts ? Math.min(afterSec, nowSec - BROADCAST_CATCH_UP_SEC) : afterSec;
-	return { afterSec, beforeSec: nowSec, broadcastsAfterSec };
+export const searchWindow = (lastSearchedUntilSec: number | null, nowSec: number): SearchWindow => ({
+	afterSec: lastSearchedUntilSec === null ? nowSec - INITIAL_LOOKBACK_SEC : lastSearchedUntilSec - OVERLAP_SEC,
+	beforeSec: nowSec,
+});
+
+// The days before `window` that the catch-up still has to search, the latest first.
+export function daysBefore(window: SearchWindow): SearchWindow[] {
+	const oldest = window.beforeSec - CATCH_UP_SEC;
+	const days: SearchWindow[] = [];
+	for (let end = window.afterSec; end > oldest; end -= DAY_SEC) days.push({ afterSec: Math.max(end - DAY_SEC, oldest), beforeSec: end });
+	return days;
 }
-
-// Claude reports how far it searched. Never trust it past the window we asked for.
-export const clampSearchedUntil = (reportedSec: number, w: SearchWindow) =>
-	Math.min(Math.max(reportedSec, w.afterSec), w.beforeSec);

@@ -183,7 +183,7 @@ describe("research-gate.ts", () => {
 			const slack = [{ type: "text", text: JSON.stringify({ permalink: "https://acme.slack.com/archives/C1/p1" }) }];
 			expect(hook("PostToolUse", "mcp__claude_ai_Slack__slack_read_thread", dir, slack, input)).toBeNull();
 			expect(hook("PostToolUse", "StructuredOutput", dir, "https://docs.google.com/forms/d/x/formResponse")).toBeNull();
-			expect(read(join(dir, "calls.log"))).toBe(`${JSON.stringify({ input, response: slack })}\n`);
+			expect(read(join(dir, "calls.log"))).toBe(`${JSON.stringify({ tool: "mcp__claude_ai_Slack__slack_read_thread", input, response: slack })}\n`);
 			expect(read(join(dir, "allowed.log"))).toBe("");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

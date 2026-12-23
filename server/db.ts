@@ -90,8 +90,16 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 	research_cost_usd REAL,
 	research_duration_ms INTEGER,
 	breakdown_json TEXT,
-	pid INTEGER,
-	broadcasts_after INTEGER
+	pid INTEGER
+);
+
+-- The days the catch-up on @channel and @here goes through. Empty until the first sync that lays them out.
+CREATE TABLE IF NOT EXISTS broadcast_days (
+	after_sec INTEGER PRIMARY KEY,
+	before_sec INTEGER NOT NULL,
+	attempts INTEGER NOT NULL DEFAULT 0,
+	done_at INTEGER,
+	error TEXT
 );
 
 -- The parsed claude output behind a run, for explaining it later. Holds message text, so only the latest few stay.
@@ -111,7 +119,6 @@ const ADDED_COLUMNS = [
 	["todos", "deleted_at", "INTEGER"],
 	["sync_runs", "breakdown_json", "TEXT"],
 	["sync_runs", "pid", "INTEGER"],
-	["sync_runs", "broadcasts_after", "INTEGER"],
 	["sync_runs", "researched", "INTEGER"],
 	["sync_runs", "research_cost_usd", "REAL"],
 	["sync_runs", "research_duration_ms", "INTEGER"],

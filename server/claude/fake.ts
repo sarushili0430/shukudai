@@ -24,6 +24,8 @@ export type FakeControls = {
 	failThreads: boolean;
 	failFollow: boolean;
 	failChannels: boolean;
+	// Searching these days for old @channel messages fails. Given as the start of the range.
+	failBroadcasts: (afterSec: number) => boolean;
 	failCheck: boolean;
 	// "before" fails without posting. "after" posts, then reports failure, like a timeout after Slack accepted it.
 	failPost: "before" | "after" | null;
@@ -37,7 +39,7 @@ export type FakeControls = {
 type FakeRunner = ClaudeRunner & {
 	slack: FakeSlack;
 	controls: FakeControls;
-	calls: { collect: number; channels: number; follow: number; threads: number; draft: number; research: number; check: number; post: number };
+	calls: { collect: number; channels: number; broadcasts: number; follow: number; threads: number; draft: number; research: number; check: number; post: number };
 	// Puts a message into the fake Slack, as if someone wrote it now.
 	append(message: Omit<FakeMessage, "ts">): FakeMessage;
 };
@@ -53,6 +55,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		failThreads: false,
 		failFollow: false,
 		failChannels: false,
+		failBroadcasts: () => false,
 		failCheck: false,
 		failPost: null,
 		sendDelayMs: 0,
@@ -60,7 +63,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		misroutePost: null,
 		...controls,
 	};
-	const calls = { collect: 0, channels: 0, follow: 0, threads: 0, draft: 0, research: 0, check: 0, post: 0 };
+	const calls = { collect: 0, channels: 0, broadcasts: 0, follow: 0, threads: 0, draft: 0, research: 0, check: 0, post: 0 };
 	let seq = 0;
 
 	const channel = (id: ChannelId) => {
@@ -104,6 +107,12 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 		};
 	};
 
+	// Like the real searches, <!channel> also matches the bare word.
+	const findBroadcasts = (input: { afterSec: number; beforeSec: number }) =>
+		inWindow(input)
+			.filter((m) => channel(m.channelId).kind === "channel" && /channel|here/.test(m.text))
+			.map(toHit);
+
 	return {
 		slack,
 		controls: ctl,
@@ -120,17 +129,14 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 			const myMessages = found
 				.filter((m) => m.userId === slack.me)
 				.map(({ channelId, ts, threadTs }) => ({ channelId, ts, threadTs }));
-			return ran({ ok: true, myUserId: slack.me, searchedUntil: input.beforeSec, hits, myMessages });
+			return ran({ ok: true, myUserId: slack.me, hits, myMessages });
 		},
 
 		async collectChannels(input) {
 			calls.channels++;
 			if (ctl.failChannels) return ran({ ok: false, error: "Slack channel search failed (fake)" });
 			const found = inWindow(input).filter((m) => channel(m.channelId).kind === "channel");
-			// Like the real searches: <!channel> also matches the bare word, and with:<@me> finds only threads I posted in.
-			const broadcasts = inWindow({ ...input, afterSec: input.broadcastsAfterSec })
-				.filter((m) => channel(m.channelId).kind === "channel" && /channel|here/.test(m.text))
-				.map(toHit);
+			// Like the real search, with:<@me> finds only threads I posted in.
 			const threadMessages = found
 				.filter((m) => m.userId !== slack.me)
 				.filter((m) => {
@@ -138,7 +144,13 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 					return thread.length > 1 && thread.some((x) => x.userId === slack.me);
 				})
 				.map(toHit);
-			return ran({ ok: true, broadcasts, threadMessages });
+			return ran({ ok: true, myUserId: slack.me, broadcasts: findBroadcasts(input), threadMessages });
+		},
+
+		async broadcasts(input) {
+			calls.broadcasts++;
+			if (ctl.failBroadcasts(input.afterSec)) return ran({ ok: false, error: "Slack broadcast search failed (fake)" });
+			return ran({ ok: true, broadcasts: findBroadcasts(input) });
 		},
 
 		async threads(input) {

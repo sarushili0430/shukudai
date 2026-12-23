@@ -7,20 +7,17 @@ import type { TicketId } from "../features/tickets/ticket.ts";
 import { DENIED_BUILTINS, keepSeenUrls, sourcesUsed, type ToolCall } from "./research-tools.ts";
 import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 import {
-	CHANNELS_JSON_SCHEMA,
+	CALLS_JSON_SCHEMA,
 	CHECK_JSON_SCHEMA,
-	COLLECT_JSON_SCHEMA,
 	DRAFT_JSON_SCHEMA,
 	POST_JSON_SCHEMA,
 	RESEARCH_JSON_SCHEMA,
-	THREADS_JSON_SCHEMA,
-	parseChannels,
 	parseCheck,
-	parseCollect,
 	parseDraft,
 	parsePost,
+	parseProblem,
 	parseResearch,
-	parseThreads,
+	type BroadcastsResult,
 	type ChannelsResult,
 	type CheckResult,
 	type CollectResult,
@@ -30,10 +27,8 @@ import {
 	type ResearchResult,
 	type ThreadsResult,
 } from "./schemas.ts";
+import { SLACK, broadcastsPlan, channelsPlan, collectPlan, threadsPlan, type SearchRange, type SlackPlan } from "./slack-calls.ts";
 
-type CollectInput = { afterSec: number; beforeSec: number };
-// The @channel and @here searches start at broadcastsAfterSec, the one for my threads at afterSec.
-type ChannelsInput = CollectInput & { broadcastsAfterSec: number };
 // newOnly reads just the messages after each `oldest`, and leaves out a conversation it cannot read.
 type ThreadsInput = { conversations: ConversationRequest[]; newOnly: boolean };
 
@@ -71,10 +66,12 @@ export type Run<R> = { result: R; costUsd: number; durationMs: number; usage: Us
 
 export interface ClaudeRunner {
 	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
-	collect(input: CollectInput): Promise<Run<CollectResult>>;
+	collect(input: SearchRange): Promise<Run<CollectResult>>;
 	// Three more searches, for channel messages that concern me without naming me: @channel, @here, and the
-	// threads I have posted in. Apart from collect so that neither run has too much to copy out.
-	collectChannels(input: ChannelsInput): Promise<Run<ChannelsResult>>;
+	// threads I have posted in.
+	collectChannels(input: SearchRange): Promise<Run<ChannelsResult>>;
+	// Only the @channel and @here searches, for catching up on days before the first sync.
+	broadcasts(input: SearchRange): Promise<Run<BroadcastsResult>>;
 	// Reads the conversations of new candidates, or what is new in those of live tickets.
 	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
@@ -85,7 +82,6 @@ export interface ClaudeRunner {
 	post(input: PostTarget): Promise<Run<PostResult>>;
 }
 
-const SLACK = "mcp__claude_ai_Slack__";
 const SEARCH_TOOLS = [`${SLACK}slack_search_public_and_private`];
 const READ_TOOLS = [`${SLACK}slack_read_thread`, `${SLACK}slack_read_channel`];
 const POST_TOOLS = [`${SLACK}slack_send_message`];
@@ -131,7 +127,7 @@ type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;
-	// collect covers both search runs and the threads runs, send the check and post runs.
+	// collect covers the search runs and the threads runs, send the check and post runs.
 	models: { collect: string; draft: string; research: string; send: string };
 	timeoutMs: number;
 };
@@ -144,16 +140,30 @@ type Invocation = {
 	disallowedTools?: string[];
 	// --setting-sources "" still applies --settings.
 	settings?: string;
+	env?: Record<string, string>;
 	noMcp: boolean;
 };
 
-const gateSettings = (allowedLog: string, callLog: string) => {
+type HookLogs = { allowedLog: string; callLog: string };
+
+// PreToolUse decides which tools may run, PostToolUse records what they returned. It does not fire for a failed call.
+const hookSettings = ({ allowedLog, callLog }: HookLogs, events: readonly ("PreToolUse" | "PostToolUse")[]) => {
 	const command = [process.execPath, GATE, allowedLog, callLog].map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
 	const hook = [{ matcher: "*", hooks: [{ type: "command", command }] }];
-	return JSON.stringify({ hooks: { PreToolUse: hook, PostToolUse: hook } });
+	return JSON.stringify({ hooks: Object.fromEntries(events.map((e) => [e, hook])) });
 };
 
 const readLines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : []);
+const readCalls = (path: string) => readLines(path).map((line) => JSON.parse(line) as ToolCall);
+
+async function withHookLogs<T>(use: (logs: HookLogs) => Promise<T>): Promise<T> {
+	const dir = mkdtempSync(join(tmpdir(), "shukudai-calls-"));
+	try {
+		return await use({ allowedLog: join(dir, "allowed.log"), callLog: join(dir, "calls.log") });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
 
 function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOutput> {
 	// The prompt must come before --allowedTools, or the CLI reads it as a tool name.
@@ -178,7 +188,7 @@ function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOu
 	mkdirSync(opts.cwd, { recursive: true });
 	const started = Date.now();
 	return new Promise((resolve) => {
-		const child = spawn(opts.bin, args, { cwd: opts.cwd, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn(opts.bin, args, { cwd: opts.cwd, env: { ...process.env, ...inv.env }, stdio: ["ignore", "pipe", "pipe"] });
 		let stdout = "";
 		let stderr = "";
 		child.stdout.on("data", (d: Buffer) => (stdout += d));
@@ -222,32 +232,37 @@ async function run<R>(
 
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
-export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
-	const search = (prompt: string, schema: object, input: CollectInput): Invocation => ({
-		prompt: render(opts, prompt, {
-			HIT: readFileSync(join(opts.promptsDir, "hit.md"), "utf8").trim(),
-			INPUT_JSON: json(input),
-		}),
-		model: opts.models.collect,
-		schema,
-		allowedTools: SEARCH_TOOLS,
-		noMcp: false,
+// Claude Code replaces an MCP result over its limit (25k tokens by default) with an error, for the hook as well.
+const RAISED_OUTPUT_LIMIT = { MAX_MCP_OUTPUT_TOKENS: "200000" };
+
+// The model makes the plan's calls, and the hook's log of what Slack returned is the result.
+function callSlack<R extends { ok: true } | { ok: false; error: string }>(
+	opts: RealRunnerOptions,
+	allowedTools: string[],
+	plan: SlackPlan<R>,
+): Promise<Run<R | { ok: false; error: string }>> {
+	return withHookLogs(async (logs) => {
+		const { costUsd, durationMs, usage, ...out } = await spawnClaude(opts, {
+			prompt: render(opts, "slack", { INPUT_JSON: json({ calls: plan.calls }) }),
+			model: opts.models.collect,
+			schema: CALLS_JSON_SCHEMA,
+			allowedTools,
+			settings: hookSettings(logs, ["PostToolUse"]),
+			env: RAISED_OUTPUT_LIMIT,
+			noMcp: false,
+		});
+		const result = plan.read(readCalls(logs.callLog));
+		const said = out.ok ? parseProblem(out.structured) : out.error;
+		return { result: result.ok || !said ? result : { ok: false, error: `${result.error} (${said})` }, costUsd, durationMs, usage };
 	});
+}
+
+export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 	return {
-		collect: (input) => run(opts, search("collect", COLLECT_JSON_SCHEMA, input), parseCollect),
-		collectChannels: (input) => run(opts, search("collect-channels", CHANNELS_JSON_SCHEMA, input), parseChannels),
-		threads: (input) =>
-			run(
-				opts,
-				{
-					prompt: render(opts, "threads", { INPUT_JSON: json(input) }),
-					model: opts.models.collect,
-					schema: THREADS_JSON_SCHEMA,
-					allowedTools: READ_TOOLS,
-					noMcp: false,
-				},
-				parseThreads,
-			),
+		collect: (input) => callSlack(opts, SEARCH_TOOLS, collectPlan(input)),
+		collectChannels: (input) => callSlack(opts, SEARCH_TOOLS, channelsPlan(input)),
+		broadcasts: (input) => callSlack(opts, SEARCH_TOOLS, broadcastsPlan(input)),
+		threads: (input) => callSlack(opts, READ_TOOLS, threadsPlan(input)),
 		draft: (input) =>
 			run(
 				opts,
@@ -263,11 +278,8 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 				},
 				parseDraft,
 			),
-		research: async (input) => {
-			const dir = mkdtempSync(join(tmpdir(), "shukudai-research-"));
-			const allowedLog = join(dir, "allowed.log");
-			const callLog = join(dir, "calls.log");
-			try {
+		research: (input) =>
+			withHookLogs(async (logs) => {
 				const out = await run(
 					opts,
 					{
@@ -276,20 +288,17 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 						schema: RESEARCH_JSON_SCHEMA,
 						allowedTools: [],
 						disallowedTools: DENIED_BUILTINS,
-						settings: gateSettings(allowedLog, callLog),
+						settings: hookSettings(logs, ["PreToolUse", "PostToolUse"]),
 						noMcp: false,
 					},
 					parseResearch,
 				);
 				const { result } = out;
 				if (!result.ok) return { ...out, result };
-				const searched = sourcesUsed(readLines(allowedLog));
-				const calls = readLines(callLog).map((line) => JSON.parse(line) as ToolCall);
-				return { ...out, result: { ...result, docs: keepSeenUrls(result.docs, calls, input.context.map((m) => m.text)), searched } };
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
-		},
+				const searched = sourcesUsed(readLines(logs.allowedLog));
+				const docs = keepSeenUrls(result.docs, readCalls(logs.callLog), input.context.map((m) => m.text));
+				return { ...out, result: { ...result, docs, searched } };
+			}),
 		check: (input) =>
 			run(
 				opts,
