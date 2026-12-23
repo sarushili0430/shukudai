@@ -31,15 +31,7 @@ Slack 検索ツールの説明に、このユーザー自身の Slack ユーザ�
 
 1 と 2 の検索結果 1 件が hit 1 件です。自分の発言も bot の発言も、見つけたものはすべて入れます。1 と 2 の両方に出たメッセージは 1 件にまとめます。
 
-- `channelId`: Channel 行の ID。
-- `channelKind`: Channel 行が DM なら `"dm"`、グループ DM なら `"group_dm"`、`#チャンネル名` なら `"channel"`。
-- `channelName`: チャンネル名（`#` は付けない）。DM なら相手の表示名、グループ DM なら自分以外の参加者の表示名をカンマでつなぎます。
-- `ts`: Message_ts。
-- `threadTs`: Permalink に `thread_ts` パラメータがあればその値、なければ null。
-- `permalink`: Permalink の URL。
-- `userId`、`userName`: From 行の ID と表示名。
-- `isBot`: From 行に `[BOT]` があれば true。
-- `text`: 本文をそのまま写します。省略、要約、翻訳をしません。
+{{HIT}}
 
 ## myMessages の作り方
 

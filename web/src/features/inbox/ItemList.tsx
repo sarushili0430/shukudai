@@ -7,6 +7,7 @@ import { clock } from "../../ui/time.ts";
 import { Age } from "./Age.tsx";
 import { canAct, placeName, tabOf, triggerText, type Group, type Item, type ItemId, type ManualItem, type Tab } from "./inbox.ts";
 import { SourceMark } from "./SourceMark.tsx";
+import type { Point } from "./TodoMenu.tsx";
 
 function doneLabel(i: Item): string {
 	if (i.source === "manual") return "完了にした";
@@ -19,6 +20,7 @@ export type RowActions = {
 	onSelect: (i: Item) => void;
 	onSnooze: (i: Item) => void;
 	onComplete: (i: ManualItem) => void;
+	onMenu: (i: ManualItem, at: Point) => void;
 };
 
 // Only move focus if it is still on the disappearing control. The selection in the reader is independent.
@@ -43,7 +45,15 @@ function ItemRow(props: { item: Item; current: boolean; now: number; me: string 
 	const service = i.source === "manual" ? todoService(i.title) : undefined;
 	const linked = linkedServices(text).filter((s) => s !== "slack");
 	return (
-		<li data-id={i.id} className={`item-row${quick ? " quick" : ""}${current ? " selected" : ""}`}>
+		<li
+			data-id={i.id}
+			className={`item-row${quick ? " quick" : ""}${current ? " selected" : ""}`}
+			onContextMenu={(e) => {
+				if (i.source !== "manual") return;
+				e.preventDefault();
+				actions.onMenu(i, { x: e.clientX, y: e.clientY });
+			}}
+		>
 			{quick && (
 				<button
 					className="tick"
@@ -98,11 +108,11 @@ function ItemRow(props: { item: Item; current: boolean; now: number; me: string 
 	);
 }
 
-export function ItemGroup(props: {
+function ItemGroup(props: {
 	group: Group;
-	selectedId?: ItemId | null;
+	selectedId: ItemId | null;
 	now: number;
-	me?: string | null;
+	me: string | null;
 	actions: RowActions;
 }) {
 	const { group, selectedId, now, me, actions } = props;
@@ -116,7 +126,7 @@ export function ItemGroup(props: {
 			)}
 			<ul>
 				{group.items.map((item) => (
-					<ItemRow key={item.id} item={item} current={selectedId === item.id} now={now} me={me ?? null} actions={actions} />
+					<ItemRow key={item.id} item={item} current={selectedId === item.id} now={now} me={me} actions={actions} />
 				))}
 			</ul>
 		</div>

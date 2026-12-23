@@ -1,16 +1,17 @@
 import type { ClaudeRunner } from "../../claude/runner.ts";
 import type { Db } from "../../db.ts";
 import type { UserId } from "../../slack.ts";
-import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
+import { applyEvent, getTicket, ticketsAwaitingDraft } from "../tickets/store.ts";
+import { draftEvent } from "../tickets/ticket.ts";
 
 // Keeps one claude -p prompt to a size the model handles well.
 const CHUNK = 10;
 
 type DraftSummary = { drafted: number; cost: number; ms: number; error: string | null };
 
-// Tickets that fail to draft stay in drafting and are retried by the next sync.
+// New tickets, and older ones whose conversation moved on. The ones that fail to draft are retried by the next sync.
 export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now: () => number): Promise<DraftSummary> {
-	const pending = ticketsWithStatus(db, ["drafting"]);
+	const pending = ticketsAwaitingDraft(db);
 	const out: DraftSummary = { drafted: 0, cost: 0, ms: 0, error: null };
 	for (let i = 0; i < pending.length; i += CHUNK) {
 		const chunk = pending.slice(i, i + CHUNK);
@@ -34,8 +35,11 @@ export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now
 		const ids = new Set(chunk.map((t) => t.id));
 		for (const d of run.result.drafts) {
 			if (!ids.has(d.ticketId)) continue;
-			const event = { type: "drafted", kind: d.kind, summary: d.summary, draft: d.draft, research: d.research } as const;
-			if (applyEvent(db, d.ticketId, event, now()).ok) out.drafted++;
+			// Read again: the user may have edited, reopened or closed it during the run.
+			const ticket = getTicket(db, d.ticketId);
+			if (!ticket) continue;
+			const { kind, summary, draft, research } = d;
+			if (applyEvent(db, ticket.id, draftEvent(ticket, { kind, summary, draft, research }), now()).ok) out.drafted++;
 		}
 	}
 	return out;

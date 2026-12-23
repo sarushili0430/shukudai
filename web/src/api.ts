@@ -56,10 +56,15 @@ export const api = {
 	dismiss: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/dismiss`, {}),
 	reopen: (id: TicketId) => call<Changed>("POST", `/api/tickets/${id}/reopen`, {}),
 	todos: () => call<{ todos: Todo[] }>("GET", "/api/todos").then((r) => r.todos),
-	addTodo: (title: string) => call<ChangedTodo>("POST", "/api/todos", { title }),
+	addTodo: (title: string, repeat: boolean) => call<ChangedTodo>("POST", "/api/todos", { title, repeat }),
 	snoozeTodo: (id: TodoId, preset: SnoozePreset) => call<ChangedTodo>("POST", `/api/todos/${id}/snooze`, { preset }),
 	doneTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/done`, {}),
 	reopenTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/reopen`, {}),
+	repeatTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/repeat`, {}),
+	// The deletes answer with the todo as it was, so the toast can offer it back.
+	deleteTodo: (id: TodoId) => call<ChangedTodo>("DELETE", `/api/todos/${id}`, {}),
+	deleteRoutine: (id: TodoId) => call<ChangedTodo>("DELETE", `/api/todos/${id}/routine`, {}),
+	restoreTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/restore`, {}),
 };
 
 // The one place a failed request becomes words on the screen.

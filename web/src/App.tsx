@@ -25,10 +25,12 @@ import {
 	type InboxEvent,
 	type Item,
 	type ItemId,
+	type ManualItem,
 	type Selection,
 	type Tab,
 } from "./features/inbox/inbox.ts";
 import { ItemList, nextRowControl, type RowActions } from "./features/inbox/ItemList.tsx";
+import { TodoMenu, type Point, type TodoMenuAction } from "./features/inbox/TodoMenu.tsx";
 import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
 import { Reader, type ReaderCommand } from "./features/reader/Reader.tsx";
 import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
@@ -45,12 +47,18 @@ type Action =
 	| { type: "send"; text: string }
 	| { type: "snooze"; preset: SnoozePreset }
 	| { type: "dismiss" }
-	| { type: "reopen" };
+	| { type: "reopen" }
+	| { type: TodoMenuAction }
+	| { type: "restore" };
 
 // Whether the user pressed a key or clicked. A click gets told the key.
 type Via = "key" | "pointer";
 
-type Overlay = { type: "keys" } | { type: "snooze"; item: Item; via: Via } | null;
+type Overlay =
+	| { type: "keys" }
+	| { type: "snooze"; item: Item; via: Via }
+	| { type: "menu"; item: ManualItem; at: Point }
+	| null;
 
 function ticketRequest(id: TicketId, a: Action) {
 	switch (a.type) {
@@ -62,6 +70,8 @@ function ticketRequest(id: TicketId, a: Action) {
 			return api.dismiss(id);
 		case "reopen":
 			return api.reopen(id);
+		default:
+			throw new Error(`a ticket has no ${a.type}`);
 	}
 }
 
@@ -74,12 +84,20 @@ function todoRequest(id: TodoId, a: Action) {
 			return api.doneTodo(id);
 		case "reopen":
 			return api.reopenTodo(id);
+		case "repeat":
+			return api.repeatTodo(id);
+		case "delete":
+			return api.deleteTodo(id);
+		case "delete_routine":
+			return api.deleteRoutine(id);
+		case "restore":
+			return api.restoreTodo(id);
 		case "send":
 			throw new Error("a todo has nothing to send");
 	}
 }
 
-// Resolves to the item as the server now holds it.
+// Resolves to the item as the server now holds it, or for a delete as it last was.
 async function request(i: Item, a: Action): Promise<Item> {
 	if (i.source === "manual") return manualItem((await todoRequest(i.id, a)).todo);
 	return slackItem((await ticketRequest(i.id, a)).ticket);
@@ -97,7 +115,28 @@ function doneMessage(i: Item, a: Action, now: number): string {
 			return i.source === "slack" && i.kind !== "action" ? "対応不要にしました" : "完了にしました";
 		case "reopen":
 			return "未対応に戻しました";
+		case "repeat":
+			return "平日は毎日出すようにしました";
+		case "delete":
+			return i.source === "manual" && i.routineId && i.status !== "done"
+				? "今日の分を削除しました。次の平日にまた出ます"
+				: "削除しました";
+		case "delete_routine":
+			return "毎日やることから削除しました";
+		case "restore":
+			return "削除を取り消しました";
 	}
+}
+
+// Whether the action took the item itself away. A finished todo outlives its routine.
+const removes = (i: Item, a: Action) => a.type === "delete" || (a.type === "delete_routine" && i.status !== "done");
+
+// The way back that the toast offers, if there is one.
+function undoFor(before: Item, a: Action, after: Item): { label: string; action: Action } | null {
+	if (a.type === "delete" || a.type === "delete_routine") return { label: "元に戻す", action: { type: "restore" } };
+	if (a.type === "repeat") return null;
+	const label = undoLabel(before, after);
+	return label === null ? null : { label, action: { type: "reopen" } };
 }
 
 const SAVE_DELAY_MS = 800;
@@ -133,7 +172,7 @@ export function App() {
 	const addRef = useRef<HTMLInputElement>(null);
 	const focusTarget = useRef<"selection" | HTMLElement | null>(null);
 	const now = useNow(30_000);
-	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string; restoreSelection: boolean }>();
+	const { toast, show: showToast, close: closeToast } = useToast<{ item: Item; label: string; action: Action; restoreSelection: boolean }>();
 
 	// Drafts save debounced, one save in flight per ticket. A failed save retries after the next good refresh.
 	const timers = useRef(new Map<TicketId, ReturnType<typeof setTimeout>>());
@@ -293,7 +332,8 @@ export function App() {
 				} else if (shown.current.sel.id === i.id && (document.activeElement === owner || document.activeElement === document.body)) {
 					focusTarget.current = "selection";
 				}
-				dispatch({ type: "changed", seq: ++seq.current, item });
+				if (removes(i, a)) dispatch({ type: "removed", seq: ++seq.current, id: i.id });
+				else dispatch({ type: "changed", seq: ++seq.current, item });
 				// A send keeps its row until Slack answers. The reader moves on to the next one at once.
 				if (a.type === "send" && shown.current.sel.id === i.id) {
 					const next = shown.current.rows[shown.current.sel.index + 1];
@@ -341,21 +381,21 @@ export function App() {
 		}
 		// A send reports back once Slack has answered.
 		if (a.type === "send") return;
-		const label = undoLabel(i, result);
+		const back = undoFor(i, a, result);
 		showToast({
 			text: doneMessage(result, a, Date.now()),
 			tone: "done",
-			undo: label ? { item: result, label, restoreSelection: inReader } : null,
-			hint: via === "pointer" && inReader ? capFor(a.type) : null,
+			undo: back && { item: result, ...back, restoreSelection: inReader },
+			hint: via === "pointer" && inReader && a.type !== "repeat" && a.type !== "restore" && a.type !== "delete_routine" ? capFor(a.type) : null,
 		});
 	};
 
 	const undo = async () => {
 		if (!toast?.undo) return;
-		const { item, restoreSelection } = toast.undo;
+		const { item, action, restoreSelection } = toast.undo;
 		const current = shown.current.sel.id;
 		closeToast();
-		const result = await actOnce(item, { type: "reopen" });
+		const result = await actOnce(item, action);
 		if (result === null) return;
 		if (typeof result === "string") {
 			showToast({ text: result, tone: "error", undo: null, hint: null });
@@ -368,9 +408,9 @@ export function App() {
 	};
 
 	// Resolves to whether the server took the todo. It lands in 未対応, so that tab opens to show it.
-	const addTodo = async (title: string): Promise<boolean> => {
+	const addTodo = async (title: string, repeat: boolean): Promise<boolean> => {
 		try {
-			const { todo } = await api.addTodo(title);
+			const { todo } = await api.addTodo(title, repeat);
 			dispatch({ type: "changed", seq: ++seq.current, item: manualItem(todo) });
 			if (tab !== "todo") openTab("todo");
 			setAnnouncement(`ToDoを追加しました: ${todo.title}`);
@@ -430,6 +470,7 @@ export function App() {
 				return;
 			case "dismiss":
 			case "reopen":
+			case "delete":
 				if (t && canAct(t, cmd.type)) void run(t, { type: cmd.type }, via);
 				return;
 			case "undo":
@@ -469,7 +510,7 @@ export function App() {
 			});
 			if (!cmd) return;
 			e.preventDefault();
-			if (otherRow && ["send", "snooze", "dismiss", "reopen", "slack", "edit"].includes(cmd.type)) return;
+			if (otherRow && ["send", "snooze", "dismiss", "reopen", "delete", "slack", "edit"].includes(cmd.type)) return;
 			// A hidden reader or focus on a different task must never send the selected draft.
 			if (cmd.type === "send" && (listOnly || at?.closest(".add-todo"))) return;
 			perform(cmd, "key");
@@ -491,6 +532,7 @@ export function App() {
 		},
 		onSnooze: (item) => setOverlay({ type: "snooze", item, via: "pointer" }),
 		onComplete: (item) => void run(item, { type: "dismiss" }, "pointer"),
+		onMenu: (item, at) => setOverlay({ type: "menu", item, at }),
 	};
 
 	return (
@@ -601,8 +643,6 @@ export function App() {
 					<TodoReader
 						key={selected.id}
 						todo={selected}
-						others={rows.filter((i) => i.source === "manual" && i.id !== selected.id && i.status === "open")}
-						actions={actions}
 						now={now}
 						pending={pending.get(selected.id) ?? null}
 						error={failure?.id === selected.id ? failure.message : null}
@@ -610,6 +650,7 @@ export function App() {
 						onMove={move}
 						onBack={backToList}
 						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
+						onMenu={(at) => actions.onMenu(selected, at)}
 					/>
 				) : placeholder !== null ? (
 					<section className="reader empty">
@@ -621,6 +662,18 @@ export function App() {
 			</main>
 			{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
+			{overlay?.type === "menu" && (
+				<TodoMenu
+					todo={overlay.item}
+					at={overlay.at}
+					deleteCap={capFor("delete")}
+					onClose={() => setOverlay(null)}
+					onPick={(type) => {
+						setOverlay(null);
+						void run(overlay.item, { type }, "pointer");
+					}}
+				/>
+			)}
 			{overlay?.type === "snooze" && (
 				<SnoozeDialog
 					subject={subject(overlay.item)}

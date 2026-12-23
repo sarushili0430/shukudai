@@ -8,6 +8,7 @@ import {
 	TICKET_STATUSES,
 	conversationKey,
 	parseTicketId,
+	replyTarget,
 	ticketKey,
 	transition,
 	type PendingResearch,
@@ -71,29 +72,26 @@ export function listTickets(db: Db): Ticket[] {
 }
 
 export type ExistingTickets = {
-	// ticketKey of every ticket ever created, whatever its status.
+	// ticketKey of every message a ticket already holds, as its trigger or in its context, whatever its status.
 	keys: ReadonlySet<string>;
 	// conversationKey of each ticket in CLAIMS_CONVERSATION, to the ticket that claims it.
 	claimed: ReadonlyMap<string, TicketId>;
 };
 
+// The conversations of the tickets in the given statuses, each to its latest ticket.
+function conversations(db: Db, statuses: readonly TicketStatus[]): Map<string, TicketId> {
+	return new Map(ticketsWithStatus(db, statuses).map((t) => [conversationKey(t), t.id]));
+}
+
 export function existingTickets(db: Db): ExistingTickets {
-	const rows = db.prepare("SELECT id, channel_id, channel_kind, trigger_ts, thread_ts, status FROM tickets").all();
-	const keys = new Set<string>();
-	const claimed = new Map<string, TicketId>();
-	for (const r of rows) {
-		const located = {
-			channelId: parseChannelId(str(r.channel_id!)),
-			channelKind: str(r.channel_kind!) as Ticket["channelKind"],
-			triggerTs: parseSlackTs(str(r.trigger_ts!)),
-			threadTs: r.thread_ts === null ? null : parseSlackTs(str(r.thread_ts!)),
-		};
-		keys.add(ticketKey(located));
-		if (CLAIMS_CONVERSATION.includes(str(r.status!) as TicketStatus)) {
-			claimed.set(conversationKey(located), parseTicketId(str(r.id!)));
-		}
-	}
-	return { keys, claimed };
+	const rows = db
+		.prepare(
+			`SELECT channel_id, trigger_ts AS ts FROM tickets
+			UNION SELECT channel_id, json_extract(m.value, '$.ts') FROM tickets, json_each(context_json) AS m`,
+		)
+		.all();
+	const keys = rows.map((r) => ticketKey({ channelId: parseChannelId(str(r.channel_id!)), triggerTs: parseSlackTs(str(r.ts!)) }));
+	return { keys: new Set(keys), claimed: conversations(db, CLAIMS_CONVERSATION) };
 }
 
 type NewTicket = Pick<
@@ -128,6 +126,21 @@ export function insertTicket(db: Db, id: TicketId, t: NewTicket, now: number): b
 	return res.changes === 1;
 }
 
+// A thread has one ticket at a time, so a new message in a not_needed one takes that ticket over instead of
+// leaving a row behind for every message. A DM without threads never ends, so there each request keeps its own.
+export function takeOverIdleThread(db: Db, t: NewTicket, now: number): boolean {
+	if (replyTarget(t).threadTs === null) return false;
+	const id = conversations(db, ["not_needed"]).get(conversationKey(t));
+	if (id === undefined) return false;
+	const res = db
+		.prepare(
+			`UPDATE tickets SET trigger_ts = ?, thread_ts = ?, permalink = ?, author_id = ?, author_name = ?, received_at = ?,
+				context_json = ?, needs_redraft = 1, updated_at = ? WHERE id = ? AND status = 'not_needed'`,
+		)
+		.run(t.triggerTs, t.threadTs, t.permalink, t.authorId, t.authorName, tsToMs(t.triggerTs), JSON.stringify(t.context), now, id);
+	return res.changes === 1;
+}
+
 const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
 	status: "status",
 	snoozeUntil: "snooze_until",
@@ -140,6 +153,7 @@ const PATCH_COLUMNS: { [K in keyof TicketPatch]-?: string } = {
 	sentText: "sent_text",
 	sentTs: "sent_ts",
 	sendMismatch: "send_mismatch",
+	needsRedraft: "needs_redraft",
 };
 
 const column = (key: keyof TicketPatch, v: unknown): SQLInputValue => {
@@ -161,7 +175,7 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 	if (event.type === "send_started" && event.text !== current.draft) patch.draftAuthor = "user";
 	// One live ticket per conversation: a ticket coming back (reopen) yields to one that took its place.
 	if (!CLAIMS_CONVERSATION.includes(current.status) && CLAIMS_CONVERSATION.includes(patch.status)) {
-		const owner = existingTickets(db).claimed.get(conversationKey(current));
+		const owner = conversations(db, CLAIMS_CONVERSATION).get(conversationKey(current));
 		if (owner !== undefined && owner !== id) return { ok: false, reason: "claimed" };
 	}
 	const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as [keyof TicketPatch, unknown][];
@@ -185,10 +199,21 @@ export function updateDraft(db: Db, id: TicketId, draft: string, now: number): b
 	return res.changes === 1;
 }
 
+// The conversation moved on, so the summary and the draft are out of date until the draft step looks again.
 export function updateContext(db: Db, id: TicketId, context: SlackMessage[], now: number): void {
 	db.prepare(
-		`UPDATE tickets SET context_json = ?, updated_at = ? WHERE id = ? AND status IN (${SYNC_OWNED.map(() => "?").join(",")})`,
+		`UPDATE tickets SET context_json = ?, needs_redraft = 1, updated_at = ? WHERE id = ? AND status IN (${SYNC_OWNED.map(() => "?").join(",")})`,
 	).run(JSON.stringify(context), now, id, ...SYNC_OWNED);
+}
+
+export function ticketsAwaitingDraft(db: Db): Ticket[] {
+	return db
+		.prepare(
+			`SELECT * FROM tickets WHERE status = 'drafting'
+				OR (needs_redraft = 1 AND status IN ('open', 'snoozed', 'not_needed')) ORDER BY received_at`,
+		)
+		.all()
+		.map(rowToTicket);
 }
 
 export function ticketsAwaitingResearch(db: Db, limit: number): { ticket: Ticket; pending: PendingResearch }[] {

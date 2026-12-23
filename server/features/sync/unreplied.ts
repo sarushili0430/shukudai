@@ -1,4 +1,4 @@
-import type { ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../../claude/schemas.ts";
+import type { ChannelsResult, ConversationRead, ConversationRequest, MyMessage, SearchHit } from "../../claude/schemas.ts";
 import {
 	CHANNEL_KINDS,
 	compareTs,
@@ -10,7 +10,7 @@ import {
 	type UserId,
 } from "../../slack.ts";
 import type { ExistingTickets } from "../tickets/store.ts";
-import { conversationKey, replyTarget, targetKey, ticketKey, type Located, type TicketId } from "../tickets/ticket.ts";
+import { conversationKey, replyTarget, targetKey, ticketKey, type Located, type Ticket, type TicketId } from "../tickets/ticket.ts";
 
 // Where each collected message went. Every hit of a sync gets exactly one.
 export const FATES = [
@@ -61,7 +61,15 @@ export function answers(t: Located, mine: MyMessage): boolean {
 export const answeredTickets = <T extends Located & { id: TicketId }>(tickets: readonly T[], mine: readonly MyMessage[]) =>
 	tickets.filter((t) => mine.some((m) => answers(t, m)));
 
-// The mention and DM searches overlap on a DM that mentions me.
+// Slack matches "<!channel>" as the word channel, which also finds links with channel= in them.
+const BROADCAST = /<!(channel|here|everyone)(\|[^>]*)?>/;
+
+export const channelHits = (r: Extract<ChannelsResult, { ok: true }>): SearchHit[] => [
+	...r.broadcasts.filter((h) => BROADCAST.test(h.text)),
+	...r.threadMessages,
+];
+
+// The searches overlap, for one on a DM that mentions me.
 export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
 	const byKey = new Map<string, SearchHit>();
 	for (const h of hits) {
@@ -71,12 +79,14 @@ export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
 	return [...byKey.values()];
 }
 
+// A new message for the context of the live ticket that claims its conversation.
+type Merge = { ticketId: TicketId; message: SlackMessage };
+
 type Triage = {
 	settled: HitFate[];
 	// Hits that need their conversation read before a ticket can be planned.
 	candidates: SearchHit[];
-	// New messages for the context of the live ticket that claims their conversation.
-	merges: { ticketId: TicketId; message: SlackMessage }[];
+	merges: Merge[];
 };
 
 const toMessage = (h: SearchHit): SlackMessage => ({
@@ -129,6 +139,33 @@ export function conversationsToRead(candidates: readonly SearchHit[]): Conversat
 		else if (compareTs(oldest, prev.oldest) < 0) prev.oldest = oldest;
 	}
 	return [...byKey.values()];
+}
+
+// The searches find no message that neither names me nor sits in a thread I posted in. So a live ticket in a
+// channel thread where I have said nothing is read again, from the last message it holds.
+export function threadsToFollow(live: readonly Ticket[], me: UserId): ConversationRequest[] {
+	return live
+		.filter((t) => t.channelKind === "channel" && !t.context.some((m) => m.userId === me))
+		.map((t) => ({ ...replyTarget(t), oldest: t.context.at(-1)?.ts ?? t.triggerTs }));
+}
+
+// A followed thread may show my reply before the search has indexed it.
+export const myMessagesIn = (reads: readonly ConversationRead[], me: UserId): MyMessage[] =>
+	reads.flatMap((r) =>
+		r.messages.filter((m) => m.userId === me).map((m) => ({ channelId: r.channelId, ts: m.ts, threadTs: r.threadTs })),
+	);
+
+export function followMerges(
+	reads: readonly ConversationRead[],
+	me: UserId,
+	claimed: ExistingTickets["claimed"],
+	answered: ReadonlySet<TicketId>,
+): Merge[] {
+	return reads.flatMap((r) => {
+		const ticketId = claimed.get(targetKey(r));
+		if (ticketId === undefined || answered.has(ticketId)) return [];
+		return r.messages.filter((m) => m.userId !== me && !m.isBot).map((message) => ({ ticketId, message }));
+	});
 }
 
 type CollectedItem = {
@@ -189,8 +226,9 @@ const toItem = (hit: SearchHit, context: SlackMessage[]): CollectedItem => ({
 	context,
 });
 
-export function mergeMessages(base: readonly SlackMessage[], extra: readonly SlackMessage[]): SlackMessage[] {
-	const byTsKey = new Map(base.map((m) => [m.ts, m] as const));
-	for (const m of extra) if (!byTsKey.has(m.ts)) byTsKey.set(m.ts, m);
-	return byTs([...byTsKey.values()]);
+// null when the ticket already holds every one of them.
+export function mergeMessages(base: readonly SlackMessage[], extra: readonly SlackMessage[]): SlackMessage[] | null {
+	const merged = [...base];
+	for (const m of extra) if (!merged.some((x) => compareTs(x.ts, m.ts) === 0)) merged.push(m);
+	return merged.length === base.length ? null : byTs(merged);
 }
