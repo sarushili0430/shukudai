@@ -42,12 +42,6 @@ function inlines(nodes: Inline[]): ReactNode[] {
 				return <MentionText key={key} text={n.text} />;
 			case "code":
 				return <code key={key}>{n.text}</code>;
-			case "emoji":
-				return (
-					<span key={key} className="emoji-name">
-						:{n.name}:
-					</span>
-				);
 			case "strong":
 				return <strong key={key}>{inlines(n.children)}</strong>;
 			case "em":

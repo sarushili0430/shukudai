@@ -44,7 +44,8 @@ describe("Thread", () => {
 		expect(html).toContain("<strong>至急</strong>");
 		expect(html).toContain("<code>main</code>");
 		expect(html).toContain("<em>更新</em>");
-		expect(html).toContain('確認を🙏<span class="emoji-name">:ok_neko:</span>');
+		expect(html).toContain("確認を🙏</p>");
+		expect(html).not.toContain("ok_neko");
 		expect(html).toContain("<blockquote><p>前の発言</p></blockquote>");
 		expect(html).not.toMatch(/\*至急\*|&gt; 前/);
 	});
