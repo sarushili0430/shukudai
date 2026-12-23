@@ -289,6 +289,7 @@ server/db.ts                node:sqlite、スキーマの作成と列の追加�
 server/http.ts              ルートが共有する :id と JSON 本文の parse
 server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
 server/snooze.ts            スヌーズの選択肢と、戻る時刻
+server/day.ts               その日の日付（この Mac の時刻）と、平日かどうか
 server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）
 server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
 server/features/send/       send.ts（check と post）, routes.ts
