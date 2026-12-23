@@ -101,7 +101,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 - DM とグループ DM は `channel_types: "im,mpim"` で探す。自分の発言も含めて全部返る。
 - 自分の発言は `filters: "from:<@me>"` で探す。
 
-collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> -from:<@me>`。1 回の run が写す量を増やしすぎないように collect と分け、並列に実行する。`broadcasts` は、本文に `<!channel>`、`<!here>`、`<!everyone>` が本当にあるものだけを TypeScript 側で残す（`channelHits`）。
+collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> -from:<@me>`。1 回の run が写す量を増やしすぎないように collect と分け、並列に実行する。`broadcasts` は、本文に `<!channel>`、`<!here>`、`<!everyone>` が本当にあるものだけを残す。写す量を減らすためにプロンプトでも落とし、TypeScript 側（`channelHits`）でもう一度確かめる。
 
 ### チケット（`tickets` テーブル）
 
@@ -218,7 +218,7 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 ## sync の流れ
 
 1. `snoozed` のうち期限が過ぎたものを `open` にする。
-2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。
+2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。`<!channel>` と `<!here>` だけは、1 度だけ 30 日前までさかのぼる（`needsBroadcastCatchUp`、開始位置は `sync_runs.broadcasts_after`）。この検索を足す前の発言や、締め切りがまだ先の古い依頼を拾うため。失敗したら次の同期は普段どおりにし、その次でやり直す。10 回失敗したらやめる。
 3. どちらかの検索が `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。follow の失敗では sync を失敗にしない。読めなくなった会話が 1 つあるだけで、同期が止まり続けないようにするため。次の sync が同じところから読み直す。失敗は `pnpm sync:report` に出る。
 4. `myMessages` が答えている生きたチケットを `auto_done` にする（`answeredTickets`）。返信とみなすのは、trigger より後の自分の発言で、同じスレッドにあるもの。スレッドのない DM とグループ DM では、同じ会話の直下か、trigger から始まるスレッドにあるもの。follow で見つけた自分の発言も同じように扱う。
 5. hit を 1 件ずつ振り分ける（`triage`）。読まずに決まるものはここで決める。

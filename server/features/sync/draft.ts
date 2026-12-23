@@ -1,4 +1,5 @@
 import type { ClaudeRunner } from "../../claude/runner.ts";
+import { dayOf } from "../../day.ts";
 import type { Db } from "../../db.ts";
 import type { UserId } from "../../slack.ts";
 import { applyEvent, getTicket, ticketsAwaitingDraft } from "../tickets/store.ts";
@@ -17,6 +18,7 @@ export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now
 		const chunk = pending.slice(i, i + CHUNK);
 		const run = await runner.draft({
 			myUserId: me,
+			today: dayOf(now()),
 			tickets: chunk.map((t) => ({
 				ticketId: t.id,
 				channelName: t.channelName,

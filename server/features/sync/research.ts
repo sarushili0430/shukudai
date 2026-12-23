@@ -1,4 +1,5 @@
 import type { ClaudeRunner } from "../../claude/runner.ts";
+import { dayOf } from "../../day.ts";
 import type { Db } from "../../db.ts";
 import type { UserId } from "../../slack.ts";
 import { finishResearch, ticketsAwaitingResearch } from "../tickets/store.ts";
@@ -9,7 +10,6 @@ export const MAX_RESEARCH_ATTEMPTS = 3;
 type ResearchSummary = { researched: number; cost: number; ms: number };
 type ResearchRunResult = Awaited<ReturnType<ClaudeRunner["research"]>>["result"];
 
-const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export async function researchPending(
@@ -31,7 +31,7 @@ export async function researchPending(
 				triggerTs: t.triggerTs,
 				myUserId: me,
 				context: t.context,
-				today: isoDate(now()),
+				today: dayOf(now()),
 			}),
 		),
 	);

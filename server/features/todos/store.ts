@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { numOrNull, str, tx, type Db, type Row } from "../../db.ts";
-import { dayOf, isWorkday, parseRoutineId, parseTodoId, transitionTodo, type Todo, type TodoEvent, type TodoId, type TodoStatus } from "./todo.ts";
+import { dayOf, isWorkday } from "../../day.ts";
+import { parseRoutineId, parseTodoId, transitionTodo, type Todo, type TodoEvent, type TodoId, type TodoStatus } from "./todo.ts";
 
 function rowToTodo(r: Row): Todo {
 	return {

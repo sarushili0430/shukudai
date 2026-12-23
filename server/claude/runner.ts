@@ -32,6 +32,8 @@ import {
 } from "./schemas.ts";
 
 type CollectInput = { afterSec: number; beforeSec: number };
+// The @channel and @here searches start at broadcastsAfterSec, the one for my threads at afterSec.
+type ChannelsInput = CollectInput & { broadcastsAfterSec: number };
 // newOnly reads just the messages after each `oldest`, and leaves out a conversation it cannot read.
 type ThreadsInput = { conversations: ConversationRequest[]; newOnly: boolean };
 
@@ -43,7 +45,7 @@ type DraftTicket = {
 	triggerTs: SlackTs;
 	context: SlackMessage[];
 };
-type DraftInput = { myUserId: UserId; tickets: DraftTicket[] };
+type DraftInput = { myUserId: UserId; today: string; tickets: DraftTicket[] };
 
 type ResearchInput = {
 	question: string;
@@ -72,7 +74,7 @@ export interface ClaudeRunner {
 	collect(input: CollectInput): Promise<Run<CollectResult>>;
 	// Three more searches, for channel messages that concern me without naming me: @channel, @here, and the
 	// threads I have posted in. Apart from collect so that neither run has too much to copy out.
-	collectChannels(input: CollectInput): Promise<Run<ChannelsResult>>;
+	collectChannels(input: ChannelsInput): Promise<Run<ChannelsResult>>;
 	// Reads the conversations of new candidates, or what is new in those of live tickets.
 	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
