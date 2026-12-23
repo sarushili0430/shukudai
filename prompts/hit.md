@@ -1,9 +1,0 @@
-- `channelId`: Channel 行の ID。
-- `channelKind`: Channel 行が DM なら `"dm"`、グループ DM なら `"group_dm"`、`#チャンネル名` なら `"channel"`。
-- `channelName`: チャンネル名（`#` は付けない）。DM なら相手の表示名、グループ DM なら自分以外の参加者の表示名をカンマでつなぎます。
-- `ts`: Message_ts。
-- `threadTs`: Permalink に `thread_ts` パラメータがあればその値、なければ null。
-- `permalink`: Permalink の URL。
-- `userId`、`userName`: From 行の ID と表示名。
-- `isBot`: From 行に `[BOT]` があれば true。
-- `text`: 本文をそのまま写します。省略、要約、翻訳をしません。

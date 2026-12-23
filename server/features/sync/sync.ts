@@ -1,7 +1,8 @@
 import type { ClaudeRunner } from "../../claude/runner.ts";
 import type { Db } from "../../db.ts";
 import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
-import { collect } from "./collect.ts";
+import { catchUpOneDay, type CatchUpTrace } from "./catch-up.ts";
+import { collect, type CollectTrace } from "./collect.ts";
 import { draftPending } from "./draft.ts";
 import { researchPending } from "./research.ts";
 import {
@@ -17,9 +18,10 @@ import {
 	syncLockHolder,
 } from "./runs.ts";
 import { breakdown } from "./unreplied.ts";
-import { clampSearchedUntil, type SearchWindow } from "./window.ts";
+import type { SearchWindow } from "./window.ts";
 
 type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number; researchPerSync: number };
+export type SyncTrace = CollectTrace & { catchUp: CatchUpTrace | null };
 type SyncOutcome =
 	| { kind: "done"; runId: number; ok: boolean; error: string | null }
 	| { kind: "busy"; heldBy: { runId: number; pid: number | null; startedAt: number } };
@@ -55,19 +57,22 @@ export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
 
 async function collectAndDraft({ db, runner, now, researchPerSync }: SyncDeps, runId: number, window: SearchWindow): Promise<SyncOutcome> {
 	const collected = await collect(db, runner, window, now);
-	recordRaw(db, runId, collected.trace);
+	const caughtUp = collected.ok ? await catchUpOneDay(db, runner, collected.myUserId, window, now) : null;
+	const runs = [...collected.trace.runs, ...(caughtUp?.runs ?? [])];
+	const trace: SyncTrace = { ...collected.trace, runs, catchUp: caughtUp?.trace ?? null };
+	recordRaw(db, runId, trace);
 	if (!collected.ok) {
 		recordCollectFailure(db, runId, now(), collected.error, collected.cost, collected.ms);
 		return { kind: "done", runId, ok: false, error: collected.error };
 	}
 	recordCollectSuccess(db, runId, {
 		myUserId: collected.myUserId,
-		searchedUntil: clampSearchedUntil(collected.searchedUntil, window),
-		breakdown: breakdown(collected.fates),
-		ticketsCreated: collected.ticketsCreated,
+		searchedUntil: window.beforeSec,
+		breakdown: breakdown([...collected.fates, ...(caughtUp?.fates ?? [])]),
+		ticketsCreated: collected.ticketsCreated + (caughtUp?.ticketsCreated ?? 0),
 		autoDone: collected.autoDone,
-		cost: collected.cost,
-		ms: collected.ms,
+		cost: runs.reduce((sum, r) => sum + r.costUsd, 0),
+		ms: runs.reduce((sum, r) => sum + r.durationMs, 0),
 	});
 
 	const draft = await draftPending(db, runner, collected.myUserId, now);

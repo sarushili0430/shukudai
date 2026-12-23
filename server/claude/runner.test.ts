@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseSlackTs, parseUserId } from "../slack.ts";
 import { createClaudeRunner, parseClaudeOutput } from "./runner.ts";
-import { parseCheck, parseCollect, parsePost } from "./schemas.ts";
+import { searchOutput } from "../testkit.ts";
+import { parseCheck, parsePost } from "./schemas.ts";
 
 // Shape measured from a real `claude -p --output-format json --json-schema` run.
 const output = (result: object) =>
@@ -32,34 +33,6 @@ describe("parseClaudeOutput", () => {
 	});
 });
 
-const emptyOk = { ok: true, error: null, myUserId: "U0FAKEUSER1", searchedUntil: 1_800_000_000, hits: [], myMessages: [] };
-
-describe("parseCollect", () => {
-	it("keeps zero results distinct from a failed run", () => {
-		expect(parseCollect(emptyOk)).toMatchObject({ ok: true, hits: [] });
-		expect(parseCollect({ ...emptyOk, ok: false, error: "Slack unreachable" })).toEqual({
-			ok: false,
-			error: "Slack unreachable",
-		});
-	});
-	it("rejects ok without myUserId, and malformed ts", () => {
-		expect(parseCollect({ ...emptyOk, myUserId: null })).toMatchObject({ ok: false });
-		const badHit = {
-			channelId: "C1",
-			channelName: "dev",
-			channelKind: "channel",
-			ts: "yesterday",
-			threadTs: null,
-			permalink: "x",
-			userId: "U1",
-			userName: "a",
-			text: "t",
-			isBot: false,
-		};
-		expect(parseCollect({ ...emptyOk, hits: [badHit] })).toMatchObject({ ok: false });
-	});
-});
-
 describe("parseCheck", () => {
 	it("keeps no messages distinct from a failed read", () => {
 		expect(parseCheck({ ok: true, error: null, myMessages: [] })).toEqual({ ok: true, myMessages: [] });
@@ -83,6 +56,7 @@ const data = ${JSON.stringify(data)};
 const args = process.argv.slice(2);
 const hooks = JSON.parse(args[args.indexOf("--settings") + 1]).hooks;
 const hook = (event, tool_name, tool_input, tool_response) => {
+	if (!hooks[event]) return null;
 	const input = JSON.stringify({ hook_event_name: event, tool_name, tool_input, tool_response });
 	const out = execSync(hooks[event][0].hooks[0].command, { input, encoding: "utf8" });
 	return out === "" ? null : JSON.parse(out).hookSpecificOutput.permissionDecision;
@@ -188,5 +162,66 @@ describe("createClaudeRunner research", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	}, 30_000);
+});
+
+describe("createClaudeRunner collect", () => {
+	const SEARCH = "mcp__claude_ai_Slack__slack_search_public_and_private";
+	const range = { afterSec: 100, beforeSec: 200 };
+	const args = (own: object) => ({
+		...own,
+		natural_language_query: "",
+		after: "100",
+		before: "200",
+		sort: "timestamp",
+		sort_dir: "asc",
+		include_context: false,
+		response_format: "detailed",
+		limit: 20,
+	});
+	const mentions = args({ keywords: ["<@UME>"], filters: "" });
+	const dms = args({ keywords: [], filters: "", channel_types: "im,mpim" });
+	const mine = args({ keywords: [], filters: "from:<@UME>" });
+
+	// Runs collect over a claude that makes these calls and then says `structured`.
+	async function collectWith(calls: [string, unknown, unknown][], structured: object) {
+		const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+		try {
+			const bin = join(dir, "claude");
+			writeFileSync(bin, fakeClaude({ calls, structured, decisions: join(dir, "decisions.json") }), { mode: 0o755 });
+			const promptsDir = join(import.meta.dirname, "../../prompts");
+			const runner = createClaudeRunner({ bin, cwd: dir, promptsDir, models: { collect: "m", draft: "m", research: "m", send: "m" }, timeoutMs: 30_000 });
+			return (await runner.collect(range)).result;
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	it("fails a run that reports success without reading the second page", async () => {
+		const calls: [string, unknown, unknown][] = [
+			[SEARCH, mentions, searchOutput([{ ts: "110.000001", text: "<@UME> 1 ページ目" }], "PAGE2")],
+			[SEARCH, dms, searchOutput([])],
+			[SEARCH, mine, searchOutput([])],
+		];
+		const claimed = { ok: true, problem: null };
+		expect(await collectWith(calls, claimed)).toEqual({ ok: false, error: expect.stringContaining("page 2 was never read") });
+
+		const second: [string, unknown, unknown] = [SEARCH, { ...mentions, cursor: "PAGE2" }, searchOutput([{ ts: "120.000001", text: "<@UME> 2 ページ目" }])];
+		expect(await collectWith([...calls, second], claimed)).toMatchObject({ ok: true, hits: [{ text: "<@UME> 1 ページ目" }, { text: "<@UME> 2 ページ目" }] });
+	}, 30_000);
+
+	it("ignores rows the model made up, and takes only what Slack returned", async () => {
+		const real = { ts: "110.000001", text: "<@UME> 本物" };
+		const invented = { channelId: "CDEV", channelName: "dev", channelKind: "channel", ts: "111.000001", threadTs: null, permalink: "x", userId: "UALICE", userName: "alice", text: "<@UME> 架空", isBot: false };
+		const result = await collectWith(
+			[
+				[SEARCH, mentions, searchOutput([real])],
+				[SEARCH, dms, searchOutput([])],
+				[SEARCH, mine, searchOutput([])],
+			],
+			{ ok: true, problem: null, hits: [invented], broadcasts: [invented] },
+		);
+		expect(result).toMatchObject({ ok: true, myUserId: "UME", myMessages: [] });
+		expect(result.ok && result.hits.map((h) => h.text)).toEqual(["<@UME> 本物"]);
 	}, 30_000);
 });

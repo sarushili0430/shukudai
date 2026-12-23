@@ -12,7 +12,7 @@ const name = typeof call.tool_name === "string" ? call.tool_name : "";
 const decision = gate(name);
 if (call.hook_event_name === "PostToolUse") {
 	if (decision?.allow) {
-		appendFileSync(callLog, `${JSON.stringify({ input: call.tool_input ?? null, response: call.tool_response ?? null })}\n`);
+		appendFileSync(callLog, `${JSON.stringify({ tool: name, input: call.tool_input ?? null, response: call.tool_response ?? null })}\n`);
 	}
 } else if (decision !== null) {
 	if (decision.allow) appendFileSync(allowedLog, `${name}\n`);

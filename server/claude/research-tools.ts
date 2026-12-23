@@ -84,7 +84,7 @@ const stripEscapes = (text: string) =>
 
 const DRIVE_OPEN = /^https:\/\/drive\.google\.com\/open\?id=([\w-]+)$/;
 
-export type ToolCall = { input: unknown; response: unknown };
+export type ToolCall = { tool: string; input: unknown; response: unknown };
 
 const flatten = (value: unknown) => stripEscapes(JSON.stringify(value));
 
@@ -92,7 +92,7 @@ const slackTokens = (text: string) => text.split(/[\s<>|]+/).map((t) => t.replac
 
 export function keepSeenUrls(
 	docs: readonly ResearchDoc[],
-	calls: readonly ToolCall[],
+	calls: readonly Omit<ToolCall, "tool">[],
 	context: readonly string[],
 ): ResearchDoc[] {
 	const texts = calls.map((c) => ({ input: flatten(c.input), response: flatten(c.response) }));

@@ -5,7 +5,8 @@ import { startSend } from "../send/send.ts";
 import { applyEvent, updateDraft } from "../tickets/store.ts";
 import { getRaw, RAW_RUNS_KEPT, recentRuns } from "./runs.ts";
 import { createSyncer, runSync } from "./sync.ts";
-import { BROADCAST_CATCH_UP_SEC, OVERLAP_SEC } from "./window.ts";
+import { runReport } from "./report.ts";
+import { CATCH_UP_SEC, OVERLAP_SEC } from "./window.ts";
 
 describe("sync", () => {
 	it("turns an unreplied mention into an open ticket with a draft", async () => {
@@ -378,55 +379,86 @@ describe("messages that do not name me", () => {
 
 describe("catching up on @channel", () => {
 	const DAY = 24 * 60 * MINUTE;
-	const survey = { text: "<!channel> 年末調整の入力をお願いします", minutesAgo: (20 * DAY) / MINUTE, mentionsMe: false };
-	// A database whose syncs so far, the last one 10 minutes ago, did not search for @channel.
+	const survey = { text: "<!channel> 年末調整の入力をお願いします", minutesAgo: (5.5 * DAY) / MINUTE, mentionsMe: false };
+	// A database whose last sync was 10 minutes ago, and whose earlier 30-day catch-up was recorded as finished.
 	const upgraded = (controls = {}) => {
 		const h = harness(controls);
-		h.db.prepare("INSERT INTO sync_runs (started_at, finished_at, status, my_user_id, searched_after, searched_until) VALUES (?, ?, 'ok', ?, 0, ?)")
+		h.db.exec("ALTER TABLE sync_runs ADD COLUMN broadcasts_after INTEGER");
+		h.db.prepare("INSERT INTO sync_runs (started_at, finished_at, status, my_user_id, searched_after, searched_until, broadcasts_after) VALUES (?, ?, 'ok', ?, 0, ?, 0)")
 			.run(h.now() - 10 * MINUTE, h.now() - 10 * MINUTE, ME, Math.floor(h.now() / 1000) - 600);
 		return h;
 	};
-	const broadcastDays = (h: ReturnType<typeof harness>) =>
-		h.db.prepare("SELECT (started_at / 1000 - broadcasts_after) AS sec FROM sync_runs WHERE broadcasts_after IS NOT NULL ORDER BY id").all()
-			.map((r) => Number(r.sec) === BROADCAST_CATCH_UP_SEC);
+	const syncTimes = async (h: ReturnType<typeof harness>, n: number) => {
+		for (let i = 0; i < n; i++) {
+			expect(await runSync(h.deps)).toMatchObject({ ok: true });
+			h.advance(10 * MINUTE);
+		}
+	};
+	const days = (h: ReturnType<typeof harness>) =>
+		h.db.prepare("SELECT after_sec, before_sec, attempts, done_at IS NOT NULL AS done FROM broadcast_days ORDER BY after_sec DESC").all()
+			.map((r) => ({ after: Number(r.after_sec), before: Number(r.before_sec), attempts: Number(r.attempts), done: r.done === 1 }));
 
-	it("finds an @channel older than the last sync, but not an old thread message", async () => {
+	it("searches the last 14 days again, one day per sync, even where the old catch-up was recorded as done", async () => {
 		const h = upgraded();
+		const now = Math.floor(h.now() / 1000);
 		h.say(survey);
+		h.say({ ...survey, text: "<!channel> 古すぎるお知らせ", minutesAgo: (15 * DAY) / MINUTE });
 		const mine = h.say({ text: "共有です", minutesAgo: 3000, userId: ME, mentionsMe: false });
 		h.say({ text: "これは？", minutesAgo: 2900, threadTs: mine.ts, mentionsMe: false });
-		await runSync(h.deps);
+		await syncTimes(h, 5);
+		expect(h.all()).toEqual([]);
+		expect(days(h).map((d) => d.done)).toEqual([...Array(5).fill(true), ...Array(9).fill(false)]);
+
+		await syncTimes(h, 12);
 		expect(h.all().map((t) => t.context[0]!.text)).toEqual([survey.text]);
+		expect(h.runner.calls.broadcasts).toBe(14);
+		// The days meet, from the first sync's own window back to 14 days before it.
+		const laidOut = days(h);
+		expect(laidOut[0]!.before).toBe(now - 600 - OVERLAP_SEC);
+		expect(laidOut.at(-1)!.after).toBe(now - CATCH_UP_SEC);
+		expect(laidOut.slice(1).map((d) => d.before)).toEqual(laidOut.slice(0, -1).map((d) => d.after));
 	});
 
-	it("looks back once, then goes on from the last sync", async () => {
+	it("searches only a failed day again, without failing the sync", async () => {
 		const h = upgraded();
-		await runSync(h.deps);
-		h.advance(10 * MINUTE);
-		await runSync(h.deps);
-		expect(broadcastDays(h)).toEqual([true, false]);
-	});
-
-	it("tries a failed one again, with an ordinary sync in between", async () => {
-		const h = upgraded({ failChannels: true });
 		h.say(survey);
-		await runSync(h.deps);
-		h.runner.controls.failChannels = false;
-		for (let i = 0; i < 3; i++) {
-			h.advance(10 * MINUTE);
-			expect(await runSync(h.deps)).toMatchObject({ ok: true });
-		}
-		expect(broadcastDays(h)).toEqual([true, false, true, false]);
+		const surveySec = Math.floor(h.now() / 1000) - 5.5 * 24 * 3600;
+		let failing = true;
+		h.runner.controls.failBroadcasts = (afterSec) => failing && afterSec <= surveySec && surveySec < afterSec + 24 * 3600;
+		await syncTimes(h, 14);
+		expect(days(h).filter((d) => !d.done)).toHaveLength(1);
+		expect(h.all()).toEqual([]);
+
+		failing = false;
+		await syncTimes(h, 3);
 		expect(h.all()).toHaveLength(1);
+		expect(days(h).map((d) => d.attempts).sort()).toEqual([...Array(13).fill(1), 2]);
 	});
 
-	it("gives up after ten failed tries", async () => {
+	it("does not count a day as done when its threads could not be read", async () => {
+		const h = upgraded({ failThreads: true });
+		h.say({ ...survey, minutesAgo: (0.5 * DAY) / MINUTE });
+		await syncTimes(h, 1);
+		expect(days(h)[0]).toMatchObject({ attempts: 1, done: false });
+		expect(runReport(h.db, recentRuns(h.db)[0]!)).toContain("threads: Slack read failed (fake); 0 of 14 days done");
+		h.runner.controls.failThreads = false;
+		await syncTimes(h, 14);
+		expect(h.all()).toHaveLength(1);
+		expect(days(h).every((d) => d.done)).toBe(true);
+	});
+
+	it("gives up on a day after ten failed tries", async () => {
+		const h = upgraded({ failBroadcasts: () => true });
+		await syncTimes(h, 145);
+		expect(days(h).map((d) => d.attempts)).toEqual(Array(14).fill(10));
+		expect(h.runner.calls.broadcasts).toBe(140);
+	});
+
+	it("leaves the days alone while the ordinary search fails", async () => {
 		const h = upgraded({ failChannels: true });
-		for (let i = 0; i < 24; i++) {
-			await runSync(h.deps);
-			h.advance(10 * MINUTE);
-		}
-		expect(broadcastDays(h).filter(Boolean)).toHaveLength(10);
+		expect(await runSync(h.deps)).toMatchObject({ ok: false });
+		expect(h.runner.calls.broadcasts).toBe(0);
+		expect(days(h)).toEqual([]);
 	});
 });
 

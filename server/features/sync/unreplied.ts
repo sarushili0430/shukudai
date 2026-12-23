@@ -64,10 +64,9 @@ export const answeredTickets = <T extends Located & { id: TicketId }>(tickets: r
 // Slack matches "<!channel>" as the word channel, which also finds links with channel= in them.
 const BROADCAST = /<!(channel|here|everyone)(\|[^>]*)?>/;
 
-export const channelHits = (r: Extract<ChannelsResult, { ok: true }>): SearchHit[] => [
-	...r.broadcasts.filter((h) => BROADCAST.test(h.text)),
-	...r.threadMessages,
-];
+export const onlyBroadcasts = (hits: readonly SearchHit[]): SearchHit[] => hits.filter((h) => BROADCAST.test(h.text));
+
+export const channelHits = (r: Extract<ChannelsResult, { ok: true }>): SearchHit[] => [...onlyBroadcasts(r.broadcasts), ...r.threadMessages];
 
 // The searches overlap, for one on a DM that mentions me.
 export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
@@ -80,7 +79,7 @@ export function uniqueHits(hits: readonly SearchHit[]): SearchHit[] {
 }
 
 // A new message for the context of the live ticket that claims its conversation.
-type Merge = { ticketId: TicketId; message: SlackMessage };
+export type Merge = { ticketId: TicketId; message: SlackMessage };
 
 type Triage = {
 	settled: HitFate[];
@@ -180,7 +179,7 @@ type CollectedItem = {
 	context: SlackMessage[];
 };
 
-type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
+export type PlannedTicket = { item: CollectedItem; trigger: SlackMessage };
 
 const byTs = (messages: readonly SlackMessage[]) => [...messages].sort((a, b) => compareTs(a.ts, b.ts));
 
@@ -198,7 +197,6 @@ export function planTickets(
 	for (const hit of candidates) {
 		const key = conversationKey(located(hit));
 		const context = contexts.get(key) ?? [];
-		// Numeric match: the model may write "1.5" where Slack wrote "1.500000".
 		const trigger = context.find((m) => compareTs(m.ts, hit.ts) === 0);
 		if (!trigger) fates.push({ hit, fate: "context_missing" });
 		else if (context.some((m) => m.userId === me && compareTs(m.ts, hit.ts) > 0)) fates.push({ hit, fate: "already_replied" });

@@ -1,7 +1,7 @@
 import { numOrNull, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
 import type { UserId } from "../../slack.ts";
 import type { Breakdown } from "./unreplied.ts";
-import { BROADCAST_CATCH_UP_SEC, searchWindow, type SearchWindow } from "./window.ts";
+import { searchWindow, type SearchWindow } from "./window.ts";
 
 export const RAW_RUNS_KEPT = 20;
 
@@ -90,10 +90,10 @@ export function startSyncRun(db: Db, now: number, staleMs: number): SyncStart {
 					error = coalesce(error, 'interrupted') WHERE id = ?`,
 			).run(now, r.id);
 		}
-		const window = searchWindow(lastSearchedUntil(db), Math.floor(now / 1000), needsBroadcastCatchUp(db));
+		const window = searchWindow(lastSearchedUntil(db), Math.floor(now / 1000));
 		const res = db
-			.prepare("INSERT INTO sync_runs (started_at, status, searched_after, broadcasts_after, pid) VALUES (?, 'running', ?, ?, ?)")
-			.run(now, window.afterSec, window.broadcastsAfterSec, process.pid);
+			.prepare("INSERT INTO sync_runs (started_at, status, searched_after, pid) VALUES (?, 'running', ?, ?)")
+			.run(now, window.afterSec, process.pid);
 		return { runId: Number(res.lastInsertRowid), window };
 	});
 }
@@ -178,20 +178,6 @@ function lastSearchedUntil(db: Db): number | null {
 		.prepare("SELECT searched_until FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1")
 		.get();
 	return row ? numOrNull(row.searched_until!) : null;
-}
-
-const CATCH_UP_TRIES = 10;
-
-// @channel and @here were not always searched for, and each sync only searches on from the last one. So one sync
-// looks further back. After a failed try the next sync goes without, so that a catch-up that cannot finish never
-// stops the ordinary syncs.
-function needsBroadcastCatchUp(db: Db): boolean {
-	const tries = db
-		.prepare("SELECT id, status FROM sync_runs WHERE broadcasts_after <= started_at / 1000 - ? ORDER BY id DESC")
-		.all(BROADCAST_CATCH_UP_SEC);
-	if (tries.length >= CATCH_UP_TRIES || tries.some((r) => r.status === "ok")) return false;
-	const last = db.prepare("SELECT max(id) AS id FROM sync_runs").get()!;
-	return tries.length === 0 || tries[0]!.id !== last.id;
 }
 
 export function recentRuns(db: Db, limit = 20): SyncRun[] {

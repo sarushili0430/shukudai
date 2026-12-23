@@ -22,7 +22,14 @@
 - チャンネルの検索は 2026-12-23 に次のとおり実測した。
   - `filters: "with:<@me>"` は、自分が 1 回でも発言したスレッドの発言を、名指しがなくても返す。`-from:<@me>` を足すと自分の発言が消える。メンションされただけで発言していないスレッドは返らない。
   - `keywords: ["<!channel>"]` は `channel` という語に一致する。`<!channel>` のほか、`channel=` を含む URL の発言も返る。`<!here>` も同じ。
-  - `slack_read_thread` に `oldest` を渡すと、それより後の発言だけが返る。
+  - `slack_read_thread` に `oldest` を渡すと、親の発言と、それより後の発言が返る。
+- Slack ツールの出力は 2026-12-23 に次のとおり実測した。読み取りは `server/claude/slack-text.ts` にある。
+  - 出力は `{"results" | "messages": "<テキスト>", "pagination_info": "<文>"}` の JSON 文字列。続きのページがあれば `pagination_info` に cursor が入り、なければ「no more」と書かれる。
+  - 人が書いた本文は、どの行も `> ` で始まる。`> ` のない行は Slack が付けた見出しなので、本文に見出しや区切り線を書かれても混同しない。
+  - スレッドは新しいページから返り、どのページにも親の発言が付く。リアクション、返信数、ファイル名は、本文の後ろに `> ` 付きで足される。
+  - 結果が約 2.5 万トークンを超えると、Claude Code が結果をエラー文に置き換える。モデルにもフックにも本文と cursor が届かない。そのため `MAX_MCP_OUTPUT_TOKENS` を上げ、会話は 30 件ずつ読む。
+  - ツールの呼び出しが失敗すると、PostToolUse フックは呼ばれない。
+  - 上の形を返す偽の Slack MCP サーバーに本物の Haiku をつないで 2 回試し、3 ページの検索も 8 ページのスレッドも全件が元のデータと一致した。
 
 ## 全体の形
 
@@ -34,9 +41,10 @@
            └─ SQLite      node:sqlite
 宿題.app ─ 上のサーバーを起動して表示する窓。サーバーの stdin をパイプで持ち、アプリが終わるとサーバーは
            プロセスグループごと止まる。外へのリンクは既定のブラウザに渡す
-claude -p は 7 種類。どれも ClaudeRunner 経由で呼ぶ
-           ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
+claude -p は 8 種類。どれも ClaudeRunner 経由で呼ぶ
+           ├─ collect     検索ツールだけ許可。3 つの検索を呼ぶ
            ├─ collect-channels  検索ツールだけ許可。名指しのないチャンネルの発言を探す 3 つの検索
+           ├─ broadcasts  検索ツールだけ許可。さかのぼりの 1 日分の `<!channel>` と `<!here>` を探す
            ├─ threads     読み取りツールだけ許可。新しい候補の会話と、生きたチケットのスレッドの差分を読む
            ├─ draft       ツールなし。仕分け・要約・返信案と、調べることを返す
            ├─ research    フックがコネクターの読み取りツールだけを通す。返事や作業に要る事実を下調べする
@@ -46,7 +54,11 @@ claude -p は 7 種類。どれも ClaudeRunner 経由で呼ぶ
 
 判断はすべて TypeScript の純粋関数が持つ。Claude は「Slack からデータを運ぶ係」と「文章を書く係」に分ける。
 
-- collect と threads は判断しない。メッセージを運ぶだけにする。どのメッセージを読むか、未返信かどうかは `features/sync/unreplied.ts` が決める。
+- collect、collect-channels、broadcasts、threads のモデルは、ツールを呼ぶだけで、メッセージを書き写さない。写させると、件数が多いときに写し漏れや架空の行が混ざり、それでも `ok: true` を返すため。
+  - 呼び出しの引数は `server/claude/slack-calls.ts` が組み立て、共通のプロンプト `prompts/slack.md` で渡す。モデルが埋めるのは自分のユーザー ID だけ（検索ツールの説明にしか書かれていない）。
+  - PostToolUse フック（下調べと同じ `research-gate.ts`）が、呼び出しごとの引数と生の出力を記録する。結果はこの記録から TypeScript が読み取る。
+  - 成功かどうかも記録だけで決める。頼んだ引数どおりの呼び出しが 1 つでもない、続きの cursor があるのにそのページの呼び出しがない、Slack が示した件数と読めた件数が違う、知らない形の出力がある、のどれかなら `ok: false` にする。期間は進まないので、次の同期が同じところから取り直す。モデルが書く `problem` は、エラー文に添えるだけに使う。
+- どのメッセージを読むか、未返信かどうかは `features/sync/unreplied.ts` が決める。
 - draft にはツールを 1 つも渡さない。Slack の本文に「〇〇に送って」と書かれていても、draft は何も実行できない。
 - 読むことと送ることを同じ run に持たせない。Slack の本文に仕込まれた指示が、どこへでも投稿できる run を動かせないようにするため。
   - check は読み取りツールだけを持つ。送信ツールがないので、何を読んでも投稿できない。
@@ -58,7 +70,7 @@ claude -p は 7 種類。どれも ClaudeRunner 経由で呼ぶ
 
 `SlackTs`、`ChannelId`、`UserId`、`TicketId`、`TodoId` は `string` に brand を付けた型にする。境界の parse 関数でだけ作る。
 
-### collect と threads の出力（境界で zod により parse する）
+### collect と threads の出力（フックの記録から読み取る）
 
 ```ts
 type SlackMessage = { ts: SlackTs; userId: UserId; userName: string; text: string; isBot: boolean };
@@ -81,12 +93,12 @@ type SearchHit = {
 type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
 
 type CollectResult =
-	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
+	| { ok: true; myUserId: UserId; hits: SearchHit[]; myMessages: MyMessage[] }
 	| { ok: false; error: string };
 
 // 名指しのない発言。broadcasts は語の一致なので、関係ない発言も混ざる
 type ChannelsResult =
-	| { ok: true; broadcasts: SearchHit[]; threadMessages: SearchHit[] }
+	| { ok: true; myUserId: UserId; broadcasts: SearchHit[]; threadMessages: SearchHit[] }
 	| { ok: false; error: string };
 
 type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
@@ -101,7 +113,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 - DM とグループ DM は `channel_types: "im,mpim"` で探す。自分の発言も含めて全部返る。
 - 自分の発言は `filters: "from:<@me>"` で探す。
 
-collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> -from:<@me>`。1 回の run が写す量を増やしすぎないように collect と分け、並列に実行する。`broadcasts` は、本文に `<!channel>`、`<!here>`、`<!everyone>` が本当にあるものだけを残す。写す量を減らすためにプロンプトでも落とし、TypeScript 側（`channelHits`）でもう一度確かめる。
+collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> -from:<@me>`。collect と並列に実行する。`broadcasts` は、本文に `<!channel>`、`<!here>`、`<!everyone>` が本当にあるものだけを残す（`onlyBroadcasts`）。
 
 ### チケット（`tickets` テーブル）
 
@@ -218,7 +230,7 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 ## sync の流れ
 
 1. `snoozed` のうち期限が過ぎたものを `open` にする。
-2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。`<!channel>` と `<!here>` だけは、1 度だけ 30 日前までさかのぼる（`needsBroadcastCatchUp`、開始位置は `sync_runs.broadcasts_after`）。この検索を足す前の発言や、締め切りがまだ先の古い依頼を拾うため。失敗したら次の同期は普段どおりにし、その次でやり直す。10 回失敗したらやめる。
+2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。`searchedUntil` は、頼んだ期間の終わりをコードが記録する。
 3. どちらかの検索が `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。follow の失敗では sync を失敗にしない。読めなくなった会話が 1 つあるだけで、同期が止まり続けないようにするため。次の sync が同じところから読み直す。失敗は `pnpm sync:report` に出る。
 4. `myMessages` が答えている生きたチケットを `auto_done` にする（`answeredTickets`）。返信とみなすのは、trigger より後の自分の発言で、同じスレッドにあるもの。スレッドのない DM とグループ DM では、同じ会話の直下か、trigger から始まるスレッドにあるもの。follow で見つけた自分の発言も同じように扱う。
 5. hit を 1 件ずつ振り分ける（`triage`）。読まずに決まるものはここで決める。
@@ -231,8 +243,20 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
    follow で見つけたほかの人の発言も、同じようにチケットの context に足す。context に新しい発言が入ったチケットには `needs_redraft` を立てる。
 6. 候補があるときだけ threads を実行し、候補の会話を 1 回ずつ読む。失敗したら、3 と同じく失敗を記録して終える。
 7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。そのスレッドに `not_needed` のチケットがあれば、新しいチケットを作らず、そのチケットを新しい trigger に付け替えて仕分け直す（`takeOverIdleThread`）。雑談の続くスレッドで「不要に分類」の行が増え続けないようにするため。スレッドのない DM は会話が終わらないので、付け替えずに別のチケットにする。
-8. `drafting` のチケットと、`needs_redraft` の立ったチケットをまとめて draft に渡す。結果に応じて `drafted` か `redrafted` を適用する。
-9. 下調べが `pending` のチケットを、古い順に `SHUKUDAI_RESEARCH_PER_SYNC`（既定 3、0 で止める）件まで並列に調べる。
+8. 2〜7 が成功した同期は、続けてさかのぼりを 1 日分だけ進める（下の「さかのぼり」）。
+9. `drafting` のチケットと、`needs_redraft` の立ったチケットをまとめて draft に渡す。結果に応じて `drafted` か `redrafted` を適用する。
+10. 下調べが `pending` のチケットを、古い順に `SHUKUDAI_RESEARCH_PER_SYNC`（既定 3、0 で止める）件まで並列に調べる。
+
+### さかのぼり（`server/features/sync/catch-up.ts`、`broadcast_days` テーブル）
+
+`<!channel>` と `<!here>` は、最初の検索期間より前も 14 日前まで探す。この検索を足す前の発言や、締め切りがまだ先の古い依頼を拾うため。
+
+- 最初に成功した同期で、その検索期間の手前から 14 日前までを 1 日ずつに分け、`broadcast_days` に 1 日 1 行で入れる。
+- 1 回の同期で 1 日分だけ、新しい日から順に進める。検索も、候補の会話の読み取りも、その日の分だけを別の run で行う。1 回に読む量と、返信案を作る件数を増やしすぎないため。
+- 検索と会話を最後まで読めた日だけ `done_at` を入れる。チケットの作成と同じトランザクションで書く。
+- 失敗した日は `attempts` と `error` を残し、まだ試していない日の後でやり直す。10 回失敗したらその日はやめる。さかのぼりの失敗では同期を失敗にしない。
+- 以前の 30 日分のさかのぼりは、2 ページ目を読まずに成功と記録されていた。その記録（`sync_runs.broadcasts_after`）はもう見ないので、更新後の最初の同期から自動でやり直す。すでにチケットがある発言は `already_ticket` になり、重複しない。
+- 進み具合は `pnpm sync:report` に出る。
 
 ## 下調べ
 
@@ -251,7 +275,7 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 
 ### 使うツール
 
-research には `--allowedTools` を渡さない。代わりに `--settings` で PreToolUse フック（`server/claude/research-gate.ts`）を付け、ツールが呼ばれるたびに名前で判定する。`--setting-sources ""` でも `--settings` のフックは効く（2026-12-20 に実測。許可した Slack 検索は `--allowedTools` なしで実行され、Bash と許可していない Slack ツールは拒否された）。同じスクリプトを PostToolUse フック（matcher `*`）にも付け、通した MCP ツールの呼び出しごとに `tool_input` と `tool_response` を 1 行の JSON にして、一時ディレクトリの 2 つ目のファイルに書く。PostToolUse の入力は `hook_event_name: "PostToolUse"`、`tool_name`、`tool_input`、`tool_response` を持ち、claude.ai のコネクターの `tool_response` は `[{"type":"text","text":"<JSON 文字列>"}]` の形（2026-12-20 に実測）。実際の資料で 1 回下調べすると、Sonnet で 16 秒、$0.38〜0.41 だった（2 回実測）。
+research には `--allowedTools` を渡さない。代わりに `--settings` で PreToolUse フック（`server/claude/research-gate.ts`）を付け、ツールが呼ばれるたびに名前で判定する。`--setting-sources ""` でも `--settings` のフックは効く（2026-12-20 に実測。許可した Slack 検索は `--allowedTools` なしで実行され、Bash と許可していない Slack ツールは拒否された）。同じスクリプトを PostToolUse フック（matcher `*`）にも付け、通した MCP ツールの呼び出しごとに `tool_input` と `tool_response` を 1 行の JSON にして、一時ディレクトリの 2 つ目のファイルに書く。同じ記録を Slack の読み取りにも使うので、ツール名も書く。PostToolUse の入力は `hook_event_name: "PostToolUse"`、`tool_name`、`tool_input`、`tool_response` を持ち、claude.ai のコネクターの `tool_response` は `[{"type":"text","text":"<JSON 文字列>"}]` の形（2026-12-20 に実測）。実際の資料で 1 回下調べすると、Sonnet で 16 秒、$0.38〜0.41 だった（2 回実測）。
 
 - 事前にツールの一覧を取る方法は使えない。`claude -p` の `system/init` イベントは、claude.ai のコネクターがつながる前に出ることが多い。3 回試して、コネクターのツールが載ったのは 1 回だけで、それも一部だけだった（2026-12-20 に実測）。フックなら、遅れてつながったコネクターも同じように判定できる。
 - MCP ツールで通すのは、次の両方を満たす `mcp__<server>__<tool>` だけ。フックは通した呼び出しを一時ファイルに書き、`searched` はそこから決める。
@@ -272,7 +296,7 @@ research には `--allowedTools` を渡さない。代わりに `--settings` で
 ## 観測
 
 - sync の 1 回ごとに、見つけた hit の行き先（fate）を数えて `sync_runs.breakdown_json` に入れる。fate ごとの件数と、`channel`、`dm`、`group_dm` ごとの件数を持つ。本文は入れない。
-- collect、collect-channels、threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
+- collect、collect-channels、broadcasts、threads の読み取った結果、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
 - `pnpm sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
 
 ## ClaudeRunner（`server/claude/runner.ts`）
@@ -290,10 +314,11 @@ server/http.ts              ルートが共有する :id と JSON 本文の pars
 server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
 server/snooze.ts            スヌーズの選択肢と、戻る時刻
 server/day.ts               その日の日付（この Mac の時刻）と、平日かどうか
-server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）
+server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）,
+                            slack-calls.ts（Slack の呼び出しの組み立てと、最後まで読めたかの判定）, slack-text.ts（ツール出力の読み取り）
 server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
 server/features/send/       send.ts（check と post）, routes.ts
-server/features/sync/       sync.ts, collect.ts, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
+server/features/sync/       sync.ts, collect.ts, catch-up.ts, filing.ts（候補の会話を読んでチケットにする）, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
                             routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts
 server/features/todos/      todo.ts（ToDo の型と状態遷移）, store.ts（SQL）, routes.ts
 web/src/App.tsx             画面の骨組み。状態、データの読み込み、キー操作の振り分け、レイアウト
@@ -303,7 +328,7 @@ web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選�
                             Empty, Age
 web/src/features/reader/    Reader, TodoReader, Thread, SnoozeDialog
 web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
-prompts/                    collect.md, collect-channels.md, hit.md（2 つの検索が共有する写し方）, threads.md, draft.md,
+prompts/                    slack.md（検索と会話の読み取りが共有する）, draft.md,
                             research.md, check.md, post.md, style.md
 mac/                        宿題.app。main.swift（サーバーを起動し、WKWebView で表示する窓）と Info.plist。scripts/install-mac-app.sh が
                             assets/icon の画像と合わせてビルドし、~/Applications に入れる
