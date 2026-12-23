@@ -9,6 +9,7 @@ export type Command =
 	| { type: "snooze" }
 	| { type: "dismiss" }
 	| { type: "reopen" }
+	| { type: "delete" }
 	| { type: "undo" }
 	| { type: "slack" }
 	| { type: "add" }
@@ -64,6 +65,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
 	{ group: "宿題", caps: ["H"], label: "スヌーズする", keys: ["h"], command: { type: "snooze" } },
 	{ group: "宿題", caps: ["E"], label: "対応不要・完了にする", keys: ["e"], command: { type: "dismiss" } },
 	{ group: "宿題", caps: ["U"], label: "未対応に戻す・スヌーズを解除する", keys: ["u"], command: { type: "reopen" } },
+	{ group: "宿題", caps: ["⌫"], label: "ToDoを削除する", keys: ["Backspace", "Delete"], command: { type: "delete" } },
 	{ group: "宿題", caps: ["Z"], label: "直前の操作を元に戻す", keys: ["z"], command: { type: "undo" } },
 	{ group: "宿題", caps: ["O"], label: "Slackで開く", keys: ["o"], command: { type: "slack" } },
 	{ group: "宿題", caps: ["C"], label: "ToDoを追加する", keys: ["c"], command: { type: "add" } },

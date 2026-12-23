@@ -3,7 +3,7 @@ import { MAX_TEXT_LENGTH, canApply } from "../../../../server/features/tickets/t
 import type { Ticket } from "../../api.ts";
 import {
 	IconArrow, IconBack, IconCheck, IconCheckbox, IconClock, IconDown, IconOut, IconPencil,
-	IconReply, IconReturn, IconSend, IconSpark, IconUp,
+	IconReply, IconReturn, IconSend, IconSpark, IconTrash, IconUp,
 } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { clock } from "../../ui/time.ts";
@@ -14,7 +14,7 @@ import { capFor } from "../shortcuts/keys.ts";
 import { Research } from "./Research.tsx";
 import { Thread } from "./Thread.tsx";
 
-export type ReaderCommand = "send" | "snooze" | "dismiss" | "reopen";
+export type ReaderCommand = "send" | "snooze" | "dismiss" | "reopen" | "delete";
 
 const SAVE_LABEL: Record<SaveState, string> = {
 	dirty: "編集中",
@@ -136,7 +136,7 @@ type ActionProps = {
 	className?: string;
 };
 
-const ACTION_ICONS = { send: IconSend, snooze: IconClock, dismiss: IconCheck, reopen: IconReturn };
+const ACTION_ICONS = { send: IconSend, snooze: IconClock, dismiss: IconCheck, reopen: IconReturn, delete: IconTrash };
 
 // One request at a time. Buttons stay enabled (aria-disabled) so the focus never falls off a clicked one.
 export function ActionButton(props: ActionProps) {

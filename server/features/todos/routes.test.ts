@@ -15,8 +15,11 @@ function setup() {
 		const res = await post(`/api/todos/${todo.id}/${path}`, json);
 		return { status: res.status, body: (await res.json()) as { todo?: Todo; error?: string } };
 	};
-	return { ...h, post, list, add, act };
+	const remove = (todo: Todo) => app.request(`/api/todos/${todo.id}`, { method: "DELETE", headers: { "content-type": "application/json" } });
+	return { ...h, app, post, list, add, act, remove };
 }
+
+const DAY = 24 * 60 * MINUTE;
 
 describe("todos api", () => {
 	it("adds a todo with its title trimmed, open, and lists it", async () => {
@@ -102,5 +105,98 @@ describe("todos api", () => {
 		expect(titles).toHaveLength(100);
 		expect(titles[0]).toBe("t100");
 		expect(titles).not.toContain("t0");
+	});
+});
+
+describe("deleting a todo", () => {
+	it("deletes in any status, and restore brings it back as it was", async () => {
+		const s = setup();
+		const open = await s.add("打ち間違い");
+		const done = await s.add("済んだもの");
+		await s.act(done, "done");
+		expect((await s.remove(open)).status).toBe(200);
+		expect((await s.remove(done)).status).toBe(200);
+		expect(await s.list()).toEqual([]);
+		expect((await s.act(open, "done")).status).toBe(404);
+		expect((await s.remove(open)).status).toBe(404);
+
+		expect(await s.act(open, "restore")).toMatchObject({ status: 200, body: { todo: { status: "open" } } });
+		expect(await s.list()).toMatchObject([{ id: open.id }]);
+	});
+
+	it("forgets a deleted todo after a day", async () => {
+		const s = setup();
+		const todo = await s.add("x");
+		await s.remove(todo);
+		s.advance(DAY);
+		await s.list();
+		expect((await s.act(todo, "restore")).status).toBe(404);
+	});
+});
+
+// The harness clock starts on Friday 2026-12-18.
+describe("routines", () => {
+	const routine = async (s: ReturnType<typeof setup>, title: string) => {
+		const res = await s.post("/api/todos", { title, repeat: true });
+		return ((await res.json()) as { todo: Todo }).todo;
+	};
+	const open = async (s: ReturnType<typeof setup>) => (await s.list()).filter((t) => t.status !== "done").map((t) => t.title);
+
+	it("comes back on the next weekday, skipping the weekend, whether or not it was done", async () => {
+		const s = setup();
+		const clockIn = await routine(s, "出勤の打刻");
+		await routine(s, "退勤の打刻");
+		expect(clockIn.routineId).not.toBeNull();
+		await s.act(clockIn, "done");
+		expect(await open(s)).toEqual(["退勤の打刻"]);
+
+		s.advance(DAY);
+		expect(await open(s)).toEqual([]);
+		s.advance(2 * DAY);
+		expect(await open(s)).toEqual(["出勤の打刻", "退勤の打刻"]);
+		// Listing again makes no more, and Friday's finished one stays in the done list.
+		expect(await s.list()).toHaveLength(3);
+	});
+
+	it("does not carry an unfinished or snoozed one over, and leaves ordinary todos alone", async () => {
+		const s = setup();
+		await s.add("普通のToDo");
+		const todo = await routine(s, "日報");
+		await s.act(todo, "snooze", { preset: "tomorrow_morning" });
+		s.advance(3 * DAY);
+		const listed = await s.list();
+		expect(listed.map((t) => [t.title, t.status])).toEqual([["普通のToDo", "open"], ["日報", "open"]]);
+		expect(listed.map((t) => t.id)).not.toContain(todo.id);
+	});
+
+	it("deletes only today's one, which does not come back until the next weekday", async () => {
+		const s = setup();
+		await s.remove(await routine(s, "日報"));
+		expect(await s.list()).toEqual([]);
+		s.advance(3 * DAY);
+		expect(await open(s)).toEqual(["日報"]);
+	});
+
+	it("turns repeating on and off for an existing todo, keeping today's one", async () => {
+		const s = setup();
+		const todo = await s.add("日報");
+		expect((await s.act(todo, "repeat", { repeat: true })).body.todo!.routineId).not.toBeNull();
+		expect((await s.act(todo, "repeat", { repeat: true })).status).toBe(200);
+		s.advance(3 * DAY);
+		const [monday] = await s.list();
+		expect(await s.list()).toHaveLength(1);
+		expect((await s.act(monday!, "repeat", { repeat: false })).body.todo).toMatchObject({ status: "open", routineId: null });
+		s.advance(DAY);
+		expect(await s.list()).toMatchObject([{ id: monday!.id }]);
+	});
+
+	it("keeps a finished one that was reopened the next day", async () => {
+		const s = setup();
+		const todo = await routine(s, "日報");
+		await s.act(todo, "done");
+		s.advance(3 * DAY);
+		await s.list();
+		await s.act(todo, "reopen");
+		expect((await s.list()).filter((t) => t.status === "open")).toHaveLength(2);
 	});
 });

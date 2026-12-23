@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_TEXT_LENGTH, TICKET_KINDS, TICKET_STATUSES, parseTicketId, type Ticket } from "../../../../server/features/tickets/ticket.ts";
-import { TODO_STATUSES, parseTodoId, type Todo } from "../../../../server/features/todos/todo.ts";
+import { TODO_STATUSES, parseRoutineId, parseTodoId, type Todo } from "../../../../server/features/todos/todo.ts";
 import { parseChannelId, parseSlackTs, parseUserId } from "../../../../server/slack.ts";
 import type { Status } from "../../api.ts";
 import {
@@ -69,6 +69,7 @@ function todo(over: Partial<Todo> = {}): ManualItem {
 		title: "請求書を送る",
 		status: "open",
 		snoozeUntil: null,
+		routineId: null,
 		createdAt: n * 1000,
 		updatedAt: n,
 		...over,
@@ -89,6 +90,29 @@ const rows = (tab: Tab, items: Item[]) => groupsFor(tab, items).flatMap((g) => g
 const run = (events: InboxEvent[], from: Inbox = EMPTY_INBOX) => events.reduce(reduce, from);
 // The draft on screen for the first ticket in the inbox.
 const shown = (s: Inbox) => shownDraft(s, s.items!.filter((i) => i.source === "slack")[0]!);
+
+describe("todos that repeat, and deleting", () => {
+	it("lists today's routine todos in their own group, before the others", () => {
+		const routineId = parseRoutineId("00000000-0000-4000-a000-000000000001");
+		const groups = groupsFor("todo", [todo(), todo({ routineId })]);
+		expect(groups.map((g) => g.label)).toEqual(["毎日やること", "自分のToDo"]);
+	});
+
+	it("offers delete for a todo in any status, never for a ticket", () => {
+		for (const status of TODO_STATUSES) expect(canAct(todo({ status }), "delete")).toBe(true);
+		for (const status of TICKET_STATUSES) expect(canAct(ticket({ status }), "delete")).toBe(false);
+	});
+
+	it("drops a removed item, and a list fetched before it does not bring it back", () => {
+		const [a, b] = [todo(), todo()];
+		const s = run([
+			{ type: "loaded", seq: 1, items: [a, b], status },
+			{ type: "removed", seq: 3, id: a.id },
+			{ type: "loaded", seq: 2, items: [a, b], status },
+		]);
+		expect(s.items).toEqual([b]);
+	});
+});
 
 describe("tabs", () => {
 	it("lists a reopened ticket that the draft step classed as needing nothing", () => {

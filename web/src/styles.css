@@ -369,6 +369,34 @@ kbd {
 	visibility: hidden;
 }
 
+.repeat-todo {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	gap: 4px;
+	height: 26px;
+	padding: 0 8px 0 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: 8px;
+	background: none;
+	color: var(--ink-2);
+	font-size: 12px;
+}
+
+.repeat-todo[aria-pressed="true"] {
+	border-color: var(--shu);
+	background: var(--shu-wash);
+	color: var(--shu-text);
+}
+
+.repeats {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--ink-2);
+	font-size: 13px;
+}
+
 .submit-todo {
 	width: 26px;
 	height: 26px;

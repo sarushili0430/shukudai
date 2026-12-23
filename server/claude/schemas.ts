@@ -45,6 +45,11 @@ export type CollectResult =
 	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
 	| { ok: false; error: string };
 
+// The channel messages that concern me without naming me. broadcasts is a loose word match, so it holds noise.
+export type ChannelsResult =
+	| { ok: true; broadcasts: SearchHit[]; threadMessages: SearchHit[] }
+	| { ok: false; error: string };
+
 // A conversation to read: a thread when threadTs is set, else a DM or group DM from `oldest` on.
 export type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
 export type ConversationRead = { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] };
@@ -80,30 +85,35 @@ const message = z.object({
 
 const threadTsFromPermalink = slackTs.nullable().describe("the thread_ts query parameter of the permalink, else null");
 
+const searchHit = z.object({
+	channelId: slackId,
+	channelName: z.string().describe("channel name without #, or the other participants' display names for a DM"),
+	channelKind: z.enum(CHANNEL_KINDS),
+	ts: slackTs.describe("Message_ts of the result"),
+	threadTs: threadTsFromPermalink,
+	permalink: z.string(),
+	userId: slackId.describe("Slack user id of the author"),
+	userName: z.string().describe("display name of the author"),
+	text: z.string().describe("full message text, verbatim"),
+	isBot: z.boolean().describe("true when the author line says [BOT]"),
+});
+
 const collectWire = z.object({
 	ok: z.boolean().describe("false if any Slack call failed; never report a failure as zero results"),
 	error: z.string().nullable().describe("why the run failed, when ok is false"),
 	myUserId: slackId.nullable().describe("the user's own Slack user id, from the search tool description"),
 	searchedUntil: z.number().int().nullable().describe("unix seconds up to which every message was collected"),
-	hits: z
-		.array(
-			z.object({
-				channelId: slackId,
-				channelName: z.string().describe("channel name without #, or the other participants' display names for a DM"),
-				channelKind: z.enum(CHANNEL_KINDS),
-				ts: slackTs.describe("Message_ts of the result"),
-				threadTs: threadTsFromPermalink,
-				permalink: z.string(),
-				userId: slackId.describe("Slack user id of the author"),
-				userName: z.string().describe("display name of the author"),
-				text: z.string().describe("full message text, verbatim"),
-				isBot: z.boolean().describe("true when the author line says [BOT]"),
-			}),
-		)
-		.describe("every result of the mention search and the DM search, unfiltered"),
+	hits: z.array(searchHit).describe("every result of the mention search and the DM search, unfiltered"),
 	myMessages: z
 		.array(z.object({ channelId: slackId, ts: slackTs, threadTs: threadTsFromPermalink }))
 		.describe("every result of the from:<@me> search"),
+});
+
+const channelsWire = z.object({
+	ok: z.boolean().describe("false if any Slack call failed; never report a failure as zero results"),
+	error: z.string().nullable().describe("why the run failed, when ok is false"),
+	broadcasts: z.array(searchHit).describe("every result of the <!channel> and <!here> searches, unfiltered"),
+	threadMessages: z.array(searchHit).describe("every result of the with:<@me> search, unfiltered"),
 });
 
 const threadsWire = z.object({
@@ -178,6 +188,7 @@ const jsonSchema = (schema: z.ZodType) => {
 };
 
 export const COLLECT_JSON_SCHEMA = jsonSchema(collectWire);
+export const CHANNELS_JSON_SCHEMA = jsonSchema(channelsWire);
 export const THREADS_JSON_SCHEMA = jsonSchema(threadsWire);
 export const DRAFT_JSON_SCHEMA = jsonSchema(draftWire);
 export const RESEARCH_JSON_SCHEMA = jsonSchema(researchWire);
@@ -192,6 +203,19 @@ const toMessage = (m: z.infer<typeof message>): SlackMessage => ({
 	isBot: m.isBot,
 });
 
+const toHit = (h: z.infer<typeof searchHit>): SearchHit => ({
+	channelId: parseChannelId(h.channelId),
+	channelName: h.channelName,
+	channelKind: h.channelKind,
+	ts: parseSlackTs(h.ts),
+	threadTs: h.threadTs === null ? null : parseSlackTs(h.threadTs),
+	permalink: h.permalink,
+	userId: parseUserId(h.userId),
+	userName: h.userName,
+	text: h.text,
+	isBot: h.isBot,
+});
+
 const invalid = (error: z.ZodError) => ({ ok: false as const, error: `invalid output: ${z.prettifyError(error)}` });
 
 export function parseCollect(raw: unknown): CollectResult {
@@ -204,24 +228,21 @@ export function parseCollect(raw: unknown): CollectResult {
 		ok: true,
 		myUserId: parseUserId(w.myUserId),
 		searchedUntil: w.searchedUntil,
-		hits: w.hits.map((h) => ({
-			channelId: parseChannelId(h.channelId),
-			channelName: h.channelName,
-			channelKind: h.channelKind,
-			ts: parseSlackTs(h.ts),
-			threadTs: h.threadTs === null ? null : parseSlackTs(h.threadTs),
-			permalink: h.permalink,
-			userId: parseUserId(h.userId),
-			userName: h.userName,
-			text: h.text,
-			isBot: h.isBot,
-		})),
+		hits: w.hits.map(toHit),
 		myMessages: w.myMessages.map((m) => ({
 			channelId: parseChannelId(m.channelId),
 			ts: parseSlackTs(m.ts),
 			threadTs: m.threadTs === null ? null : parseSlackTs(m.threadTs),
 		})),
 	};
+}
+
+export function parseChannels(raw: unknown): ChannelsResult {
+	const r = channelsWire.safeParse(raw);
+	if (!r.success) return invalid(r.error);
+	const w = r.data;
+	if (!w.ok) return { ok: false, error: w.error ?? "channel search reported failure" };
+	return { ok: true, broadcasts: w.broadcasts.map(toHit), threadMessages: w.threadMessages.map(toHit) };
 }
 
 export function parseThreads(raw: unknown): ThreadsResult {

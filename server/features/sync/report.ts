@@ -32,9 +32,10 @@ export function runReport(db: Db, run: SyncRun): string {
 	for (const r of trace?.runs ?? []) {
 		const u = r.usage;
 		lines.push(
-			`  ${r.name.padEnd(7)} ${sec(r.durationMs).padStart(6)} ${usd(r.costUsd)}  turns ${u.turns}, cache write ${k(u.cacheWrite)}, cache read ${k(u.cacheRead)}, output ${k(u.output)}`,
+			`  ${r.name.padEnd(8)} ${sec(r.durationMs).padStart(6)} ${usd(r.costUsd)}  turns ${u.turns}, cache write ${k(u.cacheWrite)}, cache read ${k(u.cacheRead)}, output ${k(u.output)}`,
 		);
 	}
+	if (trace?.follow && !trace.follow.ok) lines.push(`  could not read what is new in live threads: ${trace.follow.error}`);
 	lines.push(
 		`messages ${run.itemsFound ?? "-"}, tickets created ${run.ticketsCreated ?? "-"}, auto_done ${run.autoDone ?? "-"}, drafted ${run.drafted ?? "-"}, researched ${run.researched ?? "-"}`,
 	);

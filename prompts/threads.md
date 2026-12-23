@@ -6,12 +6,12 @@
 
 入力の `conversations` の会話を、1 つ残らず読みます。すべての呼び出しを最初のターンで並列に呼びます。
 
-- `threadTs` があれば、`slack_read_thread` を `channel_id` = `channelId`、`message_ts` = `threadTs` で呼びます。
+- `threadTs` があれば、`slack_read_thread` を `channel_id` = `channelId`、`message_ts` = `threadTs` で呼びます。入力の `newOnly` が true のときだけ、`oldest` = `oldest` も渡します。
 - null なら、`slack_read_channel` を `channel_id` = `channelId`、`oldest` = `oldest` で呼びます。
 
 結果に cursor があれば、最後のページまでめくります。
 
-会話ごとに、`channelId` と `threadTs` を入力のまま写し、`messages` に読んだ発言を古い順にすべて入れます。
+会話ごとに、`channelId` と `threadTs` を入力のまま写し、`messages` に読んだ発言を古い順にすべて入れます。読めた発言が 0 件なら空の配列にします。
 
 - `ts`: 発言の ts。
 - `userId`: 発言者の Slack ユーザー ID。`userName`: その表示名。
@@ -20,7 +20,8 @@
 
 ## 失敗
 
-ツール呼び出しが 1 つでも失敗したときは、`ok` を false にし、`error` に理由を書きます。
+- 入力の `newOnly` が false なら、ツール呼び出しが 1 つでも失敗したときに `ok` を false にし、`error` に理由を書きます。
+- `newOnly` が true なら、読めなかった会話だけを `conversations` から省き、残りを `ok: true` で返します。1 つも読めなかったときだけ `ok` を false にし、`error` に理由を書きます。
 
 ## 注意
 

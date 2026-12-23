@@ -19,6 +19,11 @@
   - 3 日の範囲、45 件: Sonnet は 337 秒、出力 4.9 万トークンで `error_max_structured_output_retries` になり失敗した。Haiku は 141 秒、$0.040 で成功した。結果は既存のチケット 8 件と一致した。DM とグループ DM の 16 件はすべて `already_replied` で、round 2 の読み取り専用リプレイとも一致した。
   - draft は文章の質が要るので `sonnet` のまま。`SHUKUDAI_MODEL_COLLECT` で collect のモデルを戻せる。
 
+- チャンネルの検索は 2026-12-23 に次のとおり実測した。
+  - `filters: "with:<@me>"` は、自分が 1 回でも発言したスレッドの発言を、名指しがなくても返す。`-from:<@me>` を足すと自分の発言が消える。メンションされただけで発言していないスレッドは返らない。
+  - `keywords: ["<!channel>"]` は `channel` という語に一致する。`<!channel>` のほか、`channel=` を含む URL の発言も返る。`<!here>` も同じ。
+  - `slack_read_thread` に `oldest` を渡すと、それより後の発言だけが返る。
+
 ## 全体の形
 
 ```
@@ -29,9 +34,10 @@
            └─ SQLite      node:sqlite
 宿題.app ─ 上のサーバーを起動して表示する窓。サーバーの stdin をパイプで持ち、アプリが終わるとサーバーは
            プロセスグループごと止まる。外へのリンクは既定のブラウザに渡す
-claude -p は 6 種類。どれも ClaudeRunner 経由で呼ぶ
+claude -p は 7 種類。どれも ClaudeRunner 経由で呼ぶ
            ├─ collect     検索ツールだけ許可。3 つの検索の生データを返す
-           ├─ threads     読み取りツールだけ許可。新しい候補の会話だけを読む
+           ├─ collect-channels  検索ツールだけ許可。名指しのないチャンネルの発言を探す 3 つの検索
+           ├─ threads     読み取りツールだけ許可。新しい候補の会話と、生きたチケットのスレッドの差分を読む
            ├─ draft       ツールなし。仕分け・要約・返信案と、調べることを返す
            ├─ research    フックがコネクターの読み取りツールだけを通す。返事や作業に要る事実を下調べする
            ├─ check       読み取りツールだけ許可。送信前に自分の投稿を探す
@@ -78,6 +84,11 @@ type CollectResult =
 	| { ok: true; myUserId: UserId; searchedUntil: number; hits: SearchHit[]; myMessages: MyMessage[] }
 	| { ok: false; error: string };
 
+// 名指しのない発言。broadcasts は語の一致なので、関係ない発言も混ざる
+type ChannelsResult =
+	| { ok: true; broadcasts: SearchHit[]; threadMessages: SearchHit[] }
+	| { ok: false; error: string };
+
 type ConversationRequest = { channelId: ChannelId; threadTs: SlackTs | null; oldest: SlackTs };
 type ThreadsResult =
 	| { ok: true; conversations: { channelId: ChannelId; threadTs: SlackTs | null; messages: SlackMessage[] }[] }
@@ -90,9 +101,11 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 - DM とグループ DM は `channel_types: "im,mpim"` で探す。自分の発言も含めて全部返る。
 - 自分の発言は `filters: "from:<@me>"` で探す。
 
+collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> -from:<@me>`。1 回の run が写す量を増やしすぎないように collect と分け、並列に実行する。`broadcasts` は、本文に `<!channel>`、`<!here>`、`<!everyone>` が本当にあるものだけを TypeScript 側で残す（`channelHits`）。
+
 ### チケット（`tickets` テーブル）
 
-一意キーは `(channel_id, trigger_ts)`。collect は `INSERT ... ON CONFLICT DO NOTHING` で入れる。そのため、同じメッセージを何度拾っても、終わったチケットは復活しない。
+一意キーは `(channel_id, trigger_ts)`。collect は `INSERT ... ON CONFLICT DO NOTHING` で入れる。チケットの `context` に入っている発言も拾い済みとみなす。そのため、同じメッセージを何度拾っても、終わったチケットは復活しない。
 
 | 列 | 内容 |
 |---|---|
@@ -108,6 +121,7 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `status` | 下の状態遷移表の値 |
 | `snooze_until` | `snoozed` のときだけ値を持つ |
 | `sent_text`, `sent_ts`, `send_mismatch` | 送信結果と照合結果 |
+| `needs_redraft` | 会話が進んだので、次の draft で要約と返信案を作り直す |
 | `created_at`, `updated_at` | |
 
 ### チケットの状態遷移（`server/features/tickets/ticket.ts`）
@@ -118,6 +132,9 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 |---|---|---|
 | `drafting` | `drafted(kind=reply\|action)` | `open` |
 | `drafting` | `drafted(kind=none)` | `not_needed` |
+| `open`, `not_needed` | `redrafted(kind=reply\|action)` | `open` |
+| `snoozed` | `redrafted(kind=reply\|action)` | `snoozed` |
+| `open`, `snoozed`, `not_needed` | `redrafted(kind=none)` | `not_needed`（`keepOpen` なら `open` と `snoozed` はそのまま） |
 | `drafting`, `open`, `snoozed`, `not_needed` | `replied_in_slack` | `auto_done` |
 | `open` | `snooze(until)` | `snoozed` |
 | `snoozed` | `snooze_expired` | `open` |
@@ -126,6 +143,8 @@ collect の 3 つの検索は、どれも `after`/`before` に unix 秒を渡し
 | `open`, `snoozed` | `send_started` | `sending` |
 | `sending` | `send_succeeded` | `sent` |
 | `sending` | `send_failed` | `open` |
+
+`redrafted` は、会話が進んだチケットを draft が見直した結果。自分で編集した返信案は書き換えない（`keepDraft`）。編集したチケットと、`not_needed` から自分で戻したチケットは、`none` になっても閉じない（`keepOpen`）。下調べの結果があれば残し、やり直さない（`keepResearch`）。1 回の下調べは draft よりずっと高いため。
 
 `sent` と `auto_done` で終わる。`dismissed` は画面の「未対応に戻す」で `open` に戻せる。ただし同じ会話にほかの生きたチケットがあれば `claimed` で断り、1 つの会話に生きたチケットを 2 つ作らない。`snoozed` の `reopen` はスヌーズの解除で、`snooze_until` を消す。sync は `sending` のチケットに触れない。
 
@@ -139,11 +158,13 @@ ToDo は、自分が画面から書き足す宿題。Slack とは関係がなく
 | `title` | 前後の空白を除いた 1〜500 文字。API は空白だけの題を 400 で断る |
 | `status` | 下の状態遷移表の値 |
 | `snooze_until` | `snoozed` のときだけ値を持つ |
+| `routine_id`, `routine_day` | 毎日やることの 1 日分なら、その `routines` の行と日付（`YYYY-MM-DD`）。組で一意 |
+| `deleted_at` | 削除した時刻。一覧には出さず、24 時間後に行を消す |
 | `created_at`, `updated_at` | |
 
 `todos` テーブルは最初のリリースの後に足した。`CREATE TABLE IF NOT EXISTS` で作るので、前からある DB にも次の起動で表ができる。
 
-API は `GET /api/todos`、`POST /api/todos`、`POST /api/todos/:id/snooze`、`POST /api/todos/:id/done`、`POST /api/todos/:id/reopen` の 5 つ。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
+API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` と、`POST /api/todos/:id/` の `snooze`、`done`、`reopen`、`repeat`、`restore`。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
 
 ### ToDo の状態遷移（`server/features/todos/todo.ts`）
 
@@ -158,6 +179,17 @@ API は `GET /api/todos`、`POST /api/todos`、`POST /api/todos/:id/snooze`、`P
 
 ToDo のスヌーズは、タイマーではなく `GET /api/todos` が終わらせる。一覧を返す前に、`snooze_until` を過ぎた `snoozed` を `open` に戻す。何度呼んでも、2 つのリクエストが重なっても、結果は同じになる。スヌーズの選択肢（3 時間後と、明日の朝 9:00）は `server/snooze.ts` にあり、チケットと ToDo で共有する。
 
+削除はどの状態からでもできる。`deleted_at` を入れるだけなので、トーストの「元に戻す」（`restore`）で元の状態に戻る。チケットは削除できない。行を消すと、sync が同じメッセージをまた拾うため。
+
+### 毎日やること（`routines` テーブル）
+
+出勤や退勤の打刻のように、平日に毎日くり返す ToDo。`routines` は `id`、`title`、`created_at` だけを持ち、日ごとの ToDo は `todos` の行として作る。
+
+- `GET /api/todos` が、一覧を返す前に今日の分を作る（`rollRoutines`）。タイマーは使わない。`(routine_id, routine_day)` が一意なので、何度呼んでも 1 日 1 件になる。
+- 作るのは月曜から金曜まで。サーバーのマシンの時計で決め、祝日は見ない。
+- やり残しは持ち越さない。前の日までの `done` でない分は、一覧を返すときに消す。ただし、今日になって未対応に戻したものは今日のうちは残す。
+- 「毎日くり返す」を付けた ToDo は、その日の分になる。「今日の分を削除」は次の平日にまた出る。「毎日くり返すのをやめる」は `routines` の行を消し、残っている分はふつうの ToDo にする。
+
 ### 画面の一覧の行（`web/src/features/inbox/inbox.ts`）
 
 一覧の 1 行は `Item` で、`source` だけで見分ける。
@@ -169,7 +201,7 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 どちらも `id`、`status`、`snoozeUntil`、`createdAt`、`updatedAt` を持つ。そのため、選択、操作中の印、トーストの「元に戻す」は、どちらの行にも同じように働く。
 
 - タブは、ToDo の `open` が未対応、`snoozed` がスヌーズ中、`done` が完了。
-- 未対応とスヌーズ中では「返信」「確認・作業」「自分のToDo」に分ける。「その他」「返信案を作成中」も該当するチケットがあるときに表示する。各グループで Slack は受信時刻、ToDo は追加した時刻の古い順に並べる。
+- 未対応とスヌーズ中では「返信」「確認・作業」「毎日やること」「自分のToDo」に分ける。「その他」「返信案を作成中」も該当するチケットがあるときに表示する。各グループで Slack は受信時刻、ToDo は追加した時刻の古い順に並べる。
 - 未対応の行の時計からスヌーズし、ToDo のチェックで完了できる。行を選ぶボタンとは独立していて、別の行を操作したときは取り消しも含めて読む欄の選択を維持する。会話は依頼のメッセージ以降を開き、それ以前は「前のやり取り」でまとめて開閉する。
 - タブの件数、「今日片付けた」件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
 - `SourceMark.tsx` が受信元を表示する。Slack で届いた Notion のリンクは、受信元が Slack、リンク先が Notion のまま扱う。リンク先や手入力の ToDo の先頭に書かれたサービス名からアイコンを選ぶ処理は `web/src/ui/services.ts` にまとめる。URL はホスト名が指定ドメインまたはそのサブドメインに一致した場合だけ対象になる。
@@ -185,18 +217,20 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 ## sync の流れ
 
 1. `snoozed` のうち期限が過ぎたものを `open` にする。
-2. collect を実行する。初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。
-3. `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。
-4. `myMessages` が答えている生きたチケットを `auto_done` にする（`answeredTickets`）。返信とみなすのは、trigger より後の自分の発言で、同じスレッドにあるもの。スレッドのない DM とグループ DM では、同じ会話の直下か、trigger から始まるスレッドにあるもの。生きたチケットの会話を読み直すことはしない。
+2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。
+3. どちらかの検索が `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。follow の失敗では sync を失敗にしない。読めなくなった会話が 1 つあるだけで、同期が止まり続けないようにするため。次の sync が同じところから読み直す。失敗は `pnpm sync:report` に出る。
+4. `myMessages` が答えている生きたチケットを `auto_done` にする（`answeredTickets`）。返信とみなすのは、trigger より後の自分の発言で、同じスレッドにあるもの。スレッドのない DM とグループ DM では、同じ会話の直下か、trigger から始まるスレッドにあるもの。follow で見つけた自分の発言も同じように扱う。
 5. hit を 1 件ずつ振り分ける（`triage`）。読まずに決まるものはここで決める。
    - 自分の発言は `from_self`、bot の発言は `from_bot`。
    - すでにチケットがあれば `already_ticket`。
    - `myMessages` が答えていれば `already_replied`。
    - 生きたチケットがその会話を持っていれば `merged_into_live_ticket`。そのチケットの context に足す。4 で閉じたチケットは会話を手放すので、返信の後に来た質問は新しいチケットになる。
    - 残りが新しい候補。
+
+   follow で見つけたほかの人の発言も、同じようにチケットの context に足す。context に新しい発言が入ったチケットには `needs_redraft` を立てる。
 6. 候補があるときだけ threads を実行し、候補の会話を 1 回ずつ読む。失敗したら、3 と同じく失敗を記録して終える。
-7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。
-8. `drafting` のチケットをまとめて draft に渡す。結果に応じて `drafted` を適用する。
+7. 読んだ会話で候補を決める（`planTickets`）。trigger が会話になければ `context_missing`、trigger より後に自分の発言があれば `already_replied`。残りは会話ごとに一番古いものを `drafting` のチケットにし（`became_ticket`）、同じ会話のほかの候補は `merged_into_live_ticket` にする。そのスレッドに `not_needed` のチケットがあれば、新しいチケットを作らず、そのチケットを新しい trigger に付け替えて仕分け直す（`takeOverIdleThread`）。雑談の続くスレッドで「不要に分類」の行が増え続けないようにするため。スレッドのない DM は会話が終わらないので、付け替えずに別のチケットにする。
+8. `drafting` のチケットと、`needs_redraft` の立ったチケットをまとめて draft に渡す。結果に応じて `drafted` か `redrafted` を適用する。
 9. 下調べが `pending` のチケットを、古い順に `SHUKUDAI_RESEARCH_PER_SYNC`（既定 3、0 で止める）件まで並列に調べる。
 
 ## 下調べ
@@ -237,7 +271,7 @@ research には `--allowedTools` を渡さない。代わりに `--settings` で
 ## 観測
 
 - sync の 1 回ごとに、見つけた hit の行き先（fate）を数えて `sync_runs.breakdown_json` に入れる。fate ごとの件数と、`channel`、`dm`、`group_dm` ごとの件数を持つ。本文は入れない。
-- collect と threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
+- collect、collect-channels、threads の parse 済みの出力、hit ごとの fate、claude -p 1 回ごとの時間・費用・トークン数を `sync_run_raw` に入れる。本文を含むので、新しい 20 回分だけ残す。
 - `pnpm sync:report [runId]` は、最新（または指定）の run の内訳を表示する。本文は表示しない。
 
 ## ClaudeRunner（`server/claude/runner.ts`）
@@ -267,11 +301,12 @@ web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選�
                             Empty, Age
 web/src/features/reader/    Reader, TodoReader, Thread, SnoozeDialog
 web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog
-prompts/                    collect.md, threads.md, draft.md, check.md, post.md, style.md
+prompts/                    collect.md, collect-channels.md, hit.md（2 つの検索が共有する写し方）, threads.md, draft.md,
+                            research.md, check.md, post.md, style.md
 mac/                        宿題.app。main.swift（サーバーを起動し、WKWebView で表示する窓）と Info.plist。scripts/install-mac-app.sh が
                             assets/icon の画像と合わせてビルドし、~/Applications に入れる
 ```
 
 ## MVP でやらないこと
 
-Notion との同期、ToDo の題の編集・削除・メモ・期限、スマホからの利用、通知、Mac アプリ化、複数ワークスペース、自分が参加しているだけのスレッドの追跡。
+Notion との同期、ToDo の題の編集・メモ・期限、毎日やることの時刻や曜日の指定と祝日の判定、スマホからの利用、通知、複数ワークスペース、bot が `@channel` で投稿したアンケートの仕分け。

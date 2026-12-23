@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS tickets (
 	sent_ts TEXT,
 	send_mismatch INTEGER NOT NULL DEFAULT 0,
 	last_error TEXT,
+	needs_redraft INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
 	UNIQUE (channel_id, trigger_ts),
@@ -52,9 +53,19 @@ CREATE TABLE IF NOT EXISTS todos (
 	snooze_until INTEGER,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
+	routine_id TEXT,
+	routine_day TEXT,
+	deleted_at INTEGER,
 	CHECK ((status = 'snoozed') = (snooze_until IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS todos_status ON todos (status);
+
+-- Todos that come back every weekday. Each day's one is a todos row with this id in routine_id.
+CREATE TABLE IF NOT EXISTS routines (
+	id TEXT PRIMARY KEY,
+	title TEXT NOT NULL CHECK (title <> ''),
+	created_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS sync_runs (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,6 +103,10 @@ CREATE TABLE IF NOT EXISTS sync_run_raw (
 const ADDED_COLUMNS = [
 	["tickets", "draft_author", DRAFT_AUTHOR],
 	["tickets", "research_json", "TEXT"],
+	["tickets", "needs_redraft", "INTEGER NOT NULL DEFAULT 0"],
+	["todos", "routine_id", "TEXT"],
+	["todos", "routine_day", "TEXT"],
+	["todos", "deleted_at", "INTEGER"],
 	["sync_runs", "breakdown_json", "TEXT"],
 	["sync_runs", "pid", "INTEGER"],
 	["sync_runs", "researched", "INTEGER"],
@@ -106,12 +121,16 @@ function addMissingColumns(db: Db): void {
 	}
 }
 
+// Indexes over added columns, so they come after those columns exist.
+const LATE_INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS todos_routine_day ON todos (routine_id, routine_day);";
+
 export function openDb(path: string): Db {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
 	db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
 	db.exec(SCHEMA);
 	addMissingColumns(db);
+	db.exec(LATE_INDEXES);
 	return db;
 }
 

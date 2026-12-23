@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { DM_ALICE, ME, MINUTE, harness } from "../../testkit.ts";
 import { startSend } from "../send/send.ts";
-import { applyEvent } from "../tickets/store.ts";
+import { applyEvent, updateDraft } from "../tickets/store.ts";
 import { getRaw, RAW_RUNS_KEPT, recentRuns } from "./runs.ts";
 import { createSyncer, runSync } from "./sync.ts";
 import { OVERLAP_SEC } from "./window.ts";
@@ -118,14 +118,14 @@ describe("sync", () => {
 		]);
 	});
 
-	it("reads only the conversations of new candidates, never those of live tickets", async () => {
+	it("reads a whole conversation only for new candidates, and just what is new for live tickets", async () => {
 		const h = harness();
 		h.say({ text: "<@UME> 一つ目", minutesAgo: 5 });
 		await runSync(h.deps);
 		expect(h.runner.calls.threads).toBe(1);
 		h.advance(10 * MINUTE);
 		await runSync(h.deps);
-		expect(h.runner.calls).toMatchObject({ collect: 2, threads: 1 });
+		expect(h.runner.calls).toMatchObject({ collect: 2, channels: 2, threads: 1, follow: 1, draft: 1 });
 		expect(h.all()).toMatchObject([{ status: "open" }]);
 	});
 
@@ -199,7 +199,7 @@ describe("sync", () => {
 			h.advance(10 * MINUTE);
 		}
 		const [latest] = recentRuns(h.db);
-		expect(getRaw(h.db, latest!.id)).toMatchObject({ runs: [{ name: "search" }], search: { ok: true } });
+		expect(getRaw(h.db, latest!.id)).toMatchObject({ runs: [{ name: "search" }, { name: "channels" }, { name: "follow" }], search: { ok: true } });
 		expect(getRaw(h.db, 1)).toBeNull();
 		expect(getRaw(h.db, latest!.id - RAW_RUNS_KEPT + 1)).not.toBeNull();
 	});
@@ -211,6 +211,168 @@ describe("sync", () => {
 		expect(syncer.trigger()).toBeNull();
 		await first;
 		expect(syncer.trigger()).not.toBeNull();
+	});
+});
+
+const thanks = { kind: "none", summary: "お礼", draft: "" } as const;
+
+describe("following a conversation", () => {
+	it("updates a live ticket when others go on in its thread without naming me", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 対応お願いします", minutesAgo: 5, draftHint: { kind: "action", summary: "対応の依頼", draft: "確認します" } });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({
+			text: "期限は金曜になりました",
+			minutesAgo: 1,
+			threadTs: asked.ts,
+			mentionsMe: false,
+			draftHint: { kind: "action", summary: "金曜までに対応", draft: "金曜までに対応します" },
+		});
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open", summary: "金曜までに対応", draft: "金曜までに対応します", triggerTs: asked.ts }]);
+		expect(h.all()[0]!.context.map((m) => m.text)).toEqual(["<@UME> 対応お願いします", "期限は金曜になりました"]);
+
+		// Nothing new, so nothing is drafted again.
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.runner.calls.draft).toBe(2);
+	});
+
+	it("moves a ticket to not_needed once someone else settled it", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 誰か見られますか", minutesAgo: 5 });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "私が対応しました", minutesAgo: 1, threadTs: asked.ts, mentionsMe: false, draftHint: { kind: "none", summary: "対応済み", draft: "" } });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "not_needed", summary: "対応済み" }]);
+	});
+
+	it("keeps a reply I edited, and keeps its ticket open, while the summary moves on", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> どうしますか", minutesAgo: 5 });
+		await runSync(h.deps);
+		updateDraft(h.db, h.all()[0]!.id, "自分で書いた返信", h.now());
+		h.advance(10 * MINUTE);
+		h.say({ text: "ちなみに急ぎません", minutesAgo: 1, threadTs: asked.ts, mentionsMe: false, draftHint: { kind: "none", summary: "急がない", draft: "" } });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open", summary: "急がない", draft: "自分で書いた返信", draftAuthor: "user" }]);
+	});
+
+	it("keeps a snoozed ticket snoozed", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 後で", minutesAgo: 5 });
+		await runSync(h.deps);
+		const until = h.now() + 600 * MINUTE;
+		applyEvent(h.db, h.all()[0]!.id, { type: "snooze", until }, h.now());
+		h.advance(10 * MINUTE);
+		h.say({ text: "補足です", minutesAgo: 1, threadTs: asked.ts, mentionsMe: false, draftHint: { kind: "reply", summary: "補足あり", draft: "はい" } });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "snoozed", snoozeUntil: until, summary: "補足あり" }]);
+	});
+
+	it("drafts again next time when the redraft failed", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> お願いします", minutesAgo: 5 });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "変更です", minutesAgo: 1, threadTs: asked.ts, mentionsMe: false, draftHint: { kind: "reply", summary: "変更後", draft: "はい" } });
+		const draft = h.runner.draft.bind(h.runner);
+		h.runner.draft = async (input) => ({ ...(await draft(input)), result: { ok: false, error: "boom" } });
+		await runSync(h.deps);
+		expect(h.all()[0]!.summary).not.toBe("変更後");
+		h.runner.draft = draft;
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open", summary: "変更後" }]);
+	});
+
+	it("does not fail the sync when live threads cannot be read, and catches up later", async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> お願いします", minutesAgo: 5 });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "続き", minutesAgo: 1, threadTs: asked.ts, mentionsMe: false });
+		h.runner.controls.failFollow = true;
+		expect(await runSync(h.deps)).toMatchObject({ ok: true });
+		expect(h.all()[0]!.context).toHaveLength(1);
+		h.runner.controls.failFollow = false;
+		h.advance(60 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()[0]!.context).toHaveLength(2);
+	});
+
+	it("does not bring back a message that a dismissed ticket already held", async () => {
+		const h = harness();
+		h.say({ text: "一つ目", minutesAgo: 5, channelId: DM_ALICE });
+		h.say({ text: "二つ目", minutesAgo: 4, channelId: DM_ALICE });
+		await runSync(h.deps);
+		applyEvent(h.db, h.all()[0]!.id, { type: "dismiss" }, h.now());
+		h.advance(5 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all().map((t) => t.status)).toEqual(["dismissed"]);
+	});
+});
+
+describe("messages that do not name me", () => {
+	it("opens a ticket for an unnamed reply in a thread I started, and in one I joined", async () => {
+		const h = harness();
+		const mine = h.say({ text: "どちらがいいですか？", minutesAgo: 40, userId: ME, mentionsMe: false });
+		const theirs = h.say({ text: "相談です", minutesAgo: 30, mentionsMe: false });
+		h.say({ text: "見ますね", minutesAgo: 25, threadTs: theirs.ts, userId: ME, mentionsMe: false });
+		h.say({ text: "A がいいです", minutesAgo: 10, threadTs: mine.ts, mentionsMe: false });
+		h.say({ text: "どうでした？", minutesAgo: 9, threadTs: theirs.ts, mentionsMe: false });
+		await runSync(h.deps);
+		expect(h.all().map((t) => [t.status, t.context.at(-1)!.text])).toEqual([
+			["open", "A がいいです"],
+			["open", "どうでした？"],
+		]);
+	});
+
+	it("keeps one not_needed row for a thread that chats on, and opens it when the ball comes to me", async () => {
+		const h = harness();
+		const mine = h.say({ text: "共有です", minutesAgo: 40, userId: ME, mentionsMe: false });
+		h.say({ text: "ありがとうございます", minutesAgo: 10, threadTs: mine.ts, mentionsMe: false, draftHint: thanks });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "助かりました", minutesAgo: 1, threadTs: mine.ts, mentionsMe: false, draftHint: thanks });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "not_needed" }]);
+
+		h.advance(10 * MINUTE);
+		const question = h.say({ text: "ここはどういう意味ですか？", minutesAgo: 1, threadTs: mine.ts, mentionsMe: false, draftHint: { kind: "reply", summary: "意味の質問", draft: "それは" } });
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open", summary: "意味の質問", triggerTs: question.ts }]);
+	});
+
+	it("keeps separate rows for separate requests in a DM", async () => {
+		const h = harness();
+		h.say({ text: "ありがとうございました", minutesAgo: 5, channelId: DM_ALICE, draftHint: thanks });
+		await runSync(h.deps);
+		h.advance(10 * MINUTE);
+		h.say({ text: "別件で質問です", minutesAgo: 1, channelId: DM_ALICE });
+		await runSync(h.deps);
+		expect(h.all().map((t) => t.status)).toEqual(["not_needed", "open"]);
+	});
+
+	it("picks up @channel and @here, and drops the noise their word search brings", async () => {
+		const h = harness();
+		h.say({ text: "<!channel> アンケートに回答してください", minutesAgo: 9, mentionsMe: false });
+		h.say({ text: "<!here|here> 出欠をお願いします", minutesAgo: 8, mentionsMe: false });
+		h.say({ text: "https://x.example/?channel=C1", minutesAgo: 7, mentionsMe: false });
+		await runSync(h.deps);
+		expect(h.all().map((t) => t.context[0]!.text)).toEqual(["<!channel> アンケートに回答してください", "<!here|here> 出欠をお願いします"]);
+	});
+
+	it("fails the sync when the channel search fails, so the window is searched again", async () => {
+		const h = harness({ failChannels: true });
+		h.say({ text: "<!channel> アンケート", minutesAgo: 5, mentionsMe: false });
+		expect(await runSync(h.deps)).toMatchObject({ ok: false });
+		h.runner.controls.failChannels = false;
+		h.advance(30 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toHaveLength(1);
 	});
 });
 

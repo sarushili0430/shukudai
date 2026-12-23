@@ -61,6 +61,21 @@ describe("openDb", () => {
 		openDb(path).close();
 	});
 
+	it("adds repeating, deleting and redrafting to a database from before them, keeping its rows", () => {
+		const path = tempPath();
+		const old = openDb(path);
+		const todo = insertTodo(old, "請求書を送る", 5);
+		old.exec("DROP INDEX todos_routine_day; DROP TABLE routines; ALTER TABLE tickets DROP COLUMN needs_redraft");
+		for (const c of ["routine_id", "routine_day", "deleted_at"]) old.exec(`ALTER TABLE todos DROP COLUMN ${c}`);
+		old.close();
+
+		const db = openDb(path);
+		expect(listTodos(db, 5)).toEqual([todo]);
+		expect(insertTodo(db, "日報", 6, true).routineId).not.toBeNull();
+		expect(db.prepare("SELECT needs_redraft FROM tickets").all()).toEqual([]);
+		db.close();
+	});
+
 	it("gives a database from before todos the todos table, keeping its tickets", () => {
 		const path = tempPath();
 		const before = openDb(path);

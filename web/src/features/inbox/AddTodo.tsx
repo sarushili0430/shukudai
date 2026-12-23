@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type RefObject } from "react";
 import { MAX_TITLE_LENGTH } from "../../../../server/features/todos/todo.ts";
-import { IconArrow, IconPlus } from "../../ui/icons.tsx";
+import { IconArrow, IconPlus, IconRepeat } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 
 // Enter adds the todo and empties the field for the next one. onAdd answers false when the server
@@ -8,15 +8,19 @@ import { Kbd } from "../../ui/Kbd.tsx";
 export function AddTodo(props: {
 	inputRef: RefObject<HTMLInputElement | null>;
 	cap: string;
-	onAdd: (title: string) => Promise<boolean>;
+	onAdd: (title: string, repeat: boolean) => Promise<boolean>;
 }) {
 	const [title, setTitle] = useState("");
+	const [repeat, setRepeat] = useState(false);
 	const add = () => {
 		const text = title.trim();
 		if (text === "") return;
 		setTitle("");
-		void props.onAdd(text).then((added) => {
-			if (!added) setTitle((typed) => (typed === "" ? text : typed));
+		setRepeat(false);
+		void props.onAdd(text, repeat).then((added) => {
+			if (added || props.inputRef.current?.value) return;
+			setTitle(text);
+			setRepeat(repeat);
 		});
 	};
 	const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -39,12 +43,26 @@ export function AddTodo(props: {
 				aria-label="ToDoを追加"
 			/>
 			{title.trim() ? (
-				<button className="submit-todo" aria-label="入力したToDoを追加" onClick={() => {
-					add();
-					props.inputRef.current?.focus();
-				}}>
-					<IconArrow />
-				</button>
+				<>
+					<button
+						className="repeat-todo"
+						aria-pressed={repeat}
+						title="平日は毎日、一覧に出します"
+						onClick={() => {
+							setRepeat(!repeat);
+							props.inputRef.current?.focus();
+						}}
+					>
+						<IconRepeat />
+						毎日
+					</button>
+					<button className="submit-todo" aria-label="入力したToDoを追加" onClick={() => {
+						add();
+						props.inputRef.current?.focus();
+					}}>
+						<IconArrow />
+					</button>
+				</>
 			) : <Kbd cap={props.cap} />}
 		</div>
 	);

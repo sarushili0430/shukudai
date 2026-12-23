@@ -49,15 +49,16 @@ export const tabOf = (i: Item) => (i.source === "slack" ? TICKET_TAB[i.status] :
 export const since = (i: Item) => (i.source === "slack" ? i.receivedAt : i.createdAt);
 
 // 未対応 and スヌーズ中 group rows by kind. A ticket with no kind is still waiting for its draft.
-const KIND_GROUPS: Record<TicketKind | "pending" | "manual", string> = {
+const KIND_GROUPS: Record<TicketKind | "pending" | "routine" | "manual", string> = {
 	reply: "返信",
 	action: "確認・作業",
 	none: "その他",
 	pending: "返信案を作成中",
+	routine: "毎日やること",
 	manual: "自分のToDo",
 };
 
-const groupOf = (i: Item) => (i.source === "manual" ? "manual" : (i.kind ?? "pending"));
+const groupOf = (i: Item) => (i.source === "slack" ? (i.kind ?? "pending") : i.routineId ? "routine" : "manual");
 
 export const kindLabel = (kind: TicketKind | "manual") => KIND_GROUPS[kind];
 
@@ -86,11 +87,14 @@ export function countsFor(items: readonly Item[]): Record<Tab, number> {
 }
 
 // The commands every source answers. A todo has nothing to dismiss, so dismissing one finishes it.
+// Only a todo can be deleted: sync would find a deleted ticket's message again.
 type ItemCommand = "snooze" | "dismiss" | "reopen";
 const TODO_EVENT: Record<ItemCommand, TodoEvent["type"]> = { snooze: "snooze", dismiss: "done", reopen: "reopen" };
 
-export const canAct = (i: Item, command: ItemCommand) =>
-	i.source === "slack" ? canApply(i.status, command) : canApplyTodo(i.status, TODO_EVENT[command]);
+export const canAct = (i: Item, command: ItemCommand | "delete") => {
+	if (command === "delete") return i.source === "manual";
+	return i.source === "slack" ? canApply(i.status, command) : canApplyTodo(i.status, TODO_EVENT[command]);
+};
 
 // The list cursor. index is where the selected row was last seen, so when its item leaves the list
 // (sent, snoozed, or changed by a poll) the row that took its place is selected.
@@ -168,6 +172,7 @@ export type InboxEvent =
 	| { type: "loaded"; seq: number; items: Item[]; status: Status }
 	// A write answered with its item, which may be new. seq is taken on arrival, so every list fetched before it is stale.
 	| { type: "changed"; seq: number; item: Item }
+	| { type: "removed"; seq: number; id: ItemId }
 	| { type: "saved"; seq: number; ticket: Ticket; text: string }
 	| { type: "edited"; id: TicketId; text: string }
 	| { type: "saving"; id: TicketId; text: string }
@@ -180,6 +185,8 @@ export function reduce(s: Inbox, e: InboxEvent): Inbox {
 			return { items: e.items, status: e.status, seq: e.seq, edits: liveEdits(s.edits, e.items) };
 		case "changed":
 			return patch(s, e.seq, e.item);
+		case "removed":
+			return { ...s, items: s.items && s.items.filter((i) => i.id !== e.id), seq: Math.max(s.seq, e.seq) };
 		case "saved": {
 			const next = patch(s, e.seq, slackItem(e.ticket));
 			return next.edits.get(e.ticket.id)?.text === e.text ? withEdit(next, e.ticket.id, null) : next;

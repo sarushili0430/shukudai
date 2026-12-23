@@ -41,6 +41,8 @@ export const IconClock = icon(
 );
 export const IconCheck = icon(<path d="m3.5 8.5 3 3 6-7" />);
 export const IconClose = icon(<path d="m4 4 8 8M12 4l-8 8" />);
+export const IconTrash = icon(<path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.7 7v3.5M9.3 7v3.5" />);
+export const IconRepeat = icon(<path d="M11 1.5 13.5 4 11 6.5M13.5 4h-8a3 3 0 0 0-3 3v.5M5 14.5 2.5 12 5 9.5M2.5 12h8a3 3 0 0 0 3-3v-.5" />);
 export const IconPlus = icon(<path d="M8 3.5v9M3.5 8h9" />);
 export const IconPencil = icon(<path d="M10.5 3 13 5.5 5.5 13H3v-2.5zM9 4.5 11.5 7" />);
 export const IconAlert = icon(

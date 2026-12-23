@@ -50,6 +50,7 @@ export function demoSlack(now: number): FakeSlack {
 
 	const prParent = m(DEV, SATO, 2 * 24 * 60, "決済APIのリトライ処理を入れ直しました。PR #482 です。");
 	const answered = m(DEV, TAKAHASHI, 6 * 60, "<@U0FAKEUSER1> ステージングのデプロイ止まってます？", { mentionsMe: true });
+	const myQuestion = m(PRODUCT, ME, 3 * 60, "オンボーディングの画面、A案とB案どちらがいいと思いますか？");
 	const messages: FakeMessage[] = [
 		prParent,
 		m(DEV, SUZUKI, 2 * 24 * 60 - 30, "テスト追加ありがとうございます！", { threadTs: prParent.ts }),
@@ -126,8 +127,19 @@ export function demoSlack(now: number): FakeSlack {
 			},
 		}),
 		m(GENERAL, SATO, 4 * 60, "<!channel> 来週12/25(金)は全社会議のため、15時以降の打ち合わせは入れないようお願いします。", {
-			mentionsMe: true,
 			draftHint: { kind: "none", summary: "12/25 全社会議のお知らせ（15時以降は予定を入れない）", draft: "" },
+		}),
+		m(GENERAL, TAKAHASHI, 150, "<!channel> 忘年会の出欠アンケートです。金曜までに全員回答をお願いします！\nhttps://docs.google.com/forms/d/fake-party/viewform", {
+			draftHint: { kind: "action", summary: "忘年会の出欠アンケートに金曜までに回答する", draft: "回答しました！" },
+		}),
+		myQuestion,
+		m(PRODUCT, TANAKA, 30, "B案がいいと思います！ちなみに、いつ頃出せそうですか？", {
+			threadTs: myQuestion.ts,
+			draftHint: { kind: "reply", summary: "B案に賛成。いつ頃出せるかの質問", draft: "ありがとうございます！〇〇頃に出せる見込みです。" },
+		}),
+		m(INFRA, SUZUKI, 25, "<@U0FAKEUSER1> お願いされていた権限、付けておきました！", {
+			mentionsMe: true,
+			draftHint: { kind: "reply", summary: "頼んだ権限の付与が完了。お礼を伝える", draft: "権限の付与、ありがとうございます！" },
 		}),
 		m(DM_TAKAHASHI, TAKAHASHI, 40, "昨日の資料ありがとうございました！助かりました。", {
 			draftHint: { kind: "none", summary: "資料へのお礼", draft: "" },

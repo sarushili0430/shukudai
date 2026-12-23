@@ -7,18 +7,21 @@ import type { TicketId } from "../features/tickets/ticket.ts";
 import { DENIED_BUILTINS, keepSeenUrls, sourcesUsed, type ToolCall } from "./research-tools.ts";
 import type { ChannelId, ChannelKind, SlackMessage, SlackTs, UserId } from "../slack.ts";
 import {
+	CHANNELS_JSON_SCHEMA,
 	CHECK_JSON_SCHEMA,
 	COLLECT_JSON_SCHEMA,
 	DRAFT_JSON_SCHEMA,
 	POST_JSON_SCHEMA,
 	RESEARCH_JSON_SCHEMA,
 	THREADS_JSON_SCHEMA,
+	parseChannels,
 	parseCheck,
 	parseCollect,
 	parseDraft,
 	parsePost,
 	parseResearch,
 	parseThreads,
+	type ChannelsResult,
 	type CheckResult,
 	type CollectResult,
 	type ConversationRequest,
@@ -29,7 +32,8 @@ import {
 } from "./schemas.ts";
 
 type CollectInput = { afterSec: number; beforeSec: number };
-type ThreadsInput = { conversations: ConversationRequest[] };
+// newOnly reads just the messages after each `oldest`, and leaves out a conversation it cannot read.
+type ThreadsInput = { conversations: ConversationRequest[]; newOnly: boolean };
 
 type DraftTicket = {
 	ticketId: TicketId;
@@ -66,7 +70,10 @@ export type Run<R> = { result: R; costUsd: number; durationMs: number; usage: Us
 export interface ClaudeRunner {
 	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
 	collect(input: CollectInput): Promise<Run<CollectResult>>;
-	// Reads the conversations of new candidates only.
+	// Three more searches, for channel messages that concern me without naming me: @channel, @here, and the
+	// threads I have posted in. Apart from collect so that neither run has too much to copy out.
+	collectChannels(input: CollectInput): Promise<Run<ChannelsResult>>;
+	// Reads the conversations of new candidates, or what is new in those of live tickets.
 	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
 	draft(input: DraftInput): Promise<Run<DraftResult>>;
 	research(input: ResearchInput): Promise<Run<ResearchResult>>;
@@ -122,7 +129,7 @@ type RealRunnerOptions = {
 	bin: string;
 	cwd: string;
 	promptsDir: string;
-	// collect covers the search and threads runs, send the check and post runs.
+	// collect covers both search runs and the threads runs, send the check and post runs.
 	models: { collect: string; draft: string; research: string; send: string };
 	timeoutMs: number;
 };
@@ -214,19 +221,19 @@ async function run<R>(
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 
 export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
+	const search = (prompt: string, schema: object, input: CollectInput): Invocation => ({
+		prompt: render(opts, prompt, {
+			HIT: readFileSync(join(opts.promptsDir, "hit.md"), "utf8").trim(),
+			INPUT_JSON: json(input),
+		}),
+		model: opts.models.collect,
+		schema,
+		allowedTools: SEARCH_TOOLS,
+		noMcp: false,
+	});
 	return {
-		collect: (input) =>
-			run(
-				opts,
-				{
-					prompt: render(opts, "collect", { INPUT_JSON: json(input) }),
-					model: opts.models.collect,
-					schema: COLLECT_JSON_SCHEMA,
-					allowedTools: SEARCH_TOOLS,
-					noMcp: false,
-				},
-				parseCollect,
-			),
+		collect: (input) => run(opts, search("collect", COLLECT_JSON_SCHEMA, input), parseCollect),
+		collectChannels: (input) => run(opts, search("collect-channels", CHANNELS_JSON_SCHEMA, input), parseChannels),
 		threads: (input) =>
 			run(
 				opts,

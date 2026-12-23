@@ -62,8 +62,12 @@ export type Ticket = {
 	updatedAt: number;
 };
 
+type DraftContent = { kind: TicketKind; summary: string; draft: string; research: string | null };
+
 export type TicketEvent =
-	| { type: "drafted"; kind: TicketKind; summary: string; draft: string; research: string | null }
+	| ({ type: "drafted" } & DraftContent)
+	// The draft step looked again after the conversation moved on. The keep flags protect what the user did meanwhile.
+	| ({ type: "redrafted"; keepDraft: boolean; keepOpen: boolean; keepResearch: boolean } & DraftContent)
 	| { type: "replied_in_slack" }
 	| { type: "snooze"; until: number }
 	| { type: "snooze_expired" }
@@ -77,9 +81,16 @@ type EventOf<T extends TicketEvent["type"]> = Extract<TicketEvent, { type: T }>;
 
 // The whole ticket lifecycle. A (status, event) pair missing here is rejected.
 const TRANSITIONS: {
-	[T in TicketEvent["type"]]: { from: readonly TicketStatus[]; to: (event: EventOf<T>) => TicketStatus };
+	[T in TicketEvent["type"]]: { from: readonly TicketStatus[]; to: (event: EventOf<T>, from: TicketStatus) => TicketStatus };
 } = {
 	drafted: { from: ["drafting"], to: (e) => (e.kind === "none" ? "not_needed" : "open") },
+	redrafted: {
+		from: ["open", "snoozed", "not_needed"],
+		to: (e, from) => {
+			if (e.kind === "none" && (from === "not_needed" || !e.keepOpen)) return "not_needed";
+			return from === "snoozed" ? "snoozed" : "open";
+		},
+	},
 	replied_in_slack: { from: ["drafting", "open", "snoozed", "not_needed"], to: () => "auto_done" },
 	snooze: { from: ["open"], to: () => "snoozed" },
 	snooze_expired: { from: ["snoozed"], to: () => "open" },
@@ -93,15 +104,19 @@ const TRANSITIONS: {
 export const canApply = (from: TicketStatus, type: TicketEvent["type"]) => TRANSITIONS[type].from.includes(from);
 
 export function nextStatus(from: TicketStatus, event: TicketEvent): TicketStatus | null {
-	const rule = TRANSITIONS[event.type] as { from: readonly TicketStatus[]; to: (e: TicketEvent) => TicketStatus };
-	return rule.from.includes(from) ? rule.to(event) : null;
+	const rule = TRANSITIONS[event.type] as {
+		from: readonly TicketStatus[];
+		to: (e: TicketEvent, from: TicketStatus) => TicketStatus;
+	};
+	return rule.from.includes(from) ? rule.to(event, from) : null;
 }
 
-// Every column a transition writes. snooze_until is non-null exactly when the status is snoozed.
+// Every column a transition writes; a missing one keeps its value. snooze_until is non-null exactly when the status is snoozed.
 export type TicketPatch = {
 	status: TicketStatus;
-	snoozeUntil: number | null;
-	lastError: string | null;
+	snoozeUntil?: number | null;
+	lastError?: string | null;
+	needsRedraft?: false;
 	kind?: TicketKind;
 	summary?: string;
 	draft?: string;
@@ -129,6 +144,17 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 				draft: event.draft,
 				draftAuthor: event.draft ? "ai" : null,
 				research: researchFor(event),
+				needsRedraft: false,
+			};
+		case "redrafted":
+			return {
+				status,
+				...(status !== "snoozed" && { snoozeUntil: null }),
+				kind: event.kind,
+				summary: event.summary,
+				...(!event.keepDraft && { draft: event.draft, draftAuthor: event.draft ? "ai" : null }),
+				...(!event.keepResearch && { research: researchFor(event) }),
+				needsRedraft: false,
 			};
 		case "send_started":
 			return { ...base, draft: event.text };
@@ -139,7 +165,21 @@ export function transition(from: TicketStatus, event: TicketEvent): TicketPatch 
 	}
 }
 
-function researchFor(e: EventOf<"drafted">): PendingResearch | null {
+// What a draft result does to the ticket it is for. Text the user wrote and a ticket the user reopened stay.
+// A finished research run costs more than the draft, so a redraft never repeats one.
+export function draftEvent(t: Ticket, content: DraftContent): TicketEvent {
+	if (t.status === "drafting") return { type: "drafted", ...content };
+	const edited = t.draftAuthor === "user";
+	return {
+		type: "redrafted",
+		...content,
+		keepDraft: edited,
+		keepOpen: edited || t.kind === "none",
+		keepResearch: t.research !== null,
+	};
+}
+
+function researchFor(e: DraftContent): PendingResearch | null {
 	const question = e.research?.trim();
 	if (e.kind === "none" || !question) return null;
 	return { status: "pending", question, attempts: 0, lastError: null };
