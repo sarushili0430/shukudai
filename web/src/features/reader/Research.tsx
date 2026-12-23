@@ -1,6 +1,7 @@
 import type { ResearchDoc } from "../../../../server/features/tickets/ticket.ts";
 import type { Ticket } from "../../api.ts";
 import { IconDown, IconSpark } from "../../ui/icons.tsx";
+import { RichText } from "../../ui/RichText.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 
 export function Research({ ticket: t }: { ticket: Ticket }) {
@@ -24,7 +25,7 @@ export function Research({ ticket: t }: { ticket: Ticket }) {
 			{r.status === "failed" && <p className="error">下調べできませんでした: {r.error}</p>}
 			{r.status === "done" && (
 				<>
-					<p className="research-findings">{r.findings}</p>
+					<RichText className="research-findings" text={r.findings} me={null} />
 					{r.docs.length > 0 && (
 						<details className="research-docs">
 							<summary>

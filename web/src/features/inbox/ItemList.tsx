@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import { IconCheck, IconClock } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 import { linkedServices, todoService } from "../../ui/services.ts";
-import { slackText } from "../../ui/slackText.ts";
+import { plainText } from "../../ui/richText.ts";
 import { clock } from "../../ui/time.ts";
 import { Age } from "./Age.tsx";
 import { canAct, placeName, tabOf, triggerText, type Group, type Item, type ItemId, type ManualItem, type Tab } from "./inbox.ts";
@@ -39,7 +39,7 @@ function ItemRow(props: { item: Item; current: boolean; now: number; me: string 
 	const snooze = canAct(i, "snooze");
 	const pending = actions.pending.get(i.id);
 	const text = i.source === "slack" ? triggerText(i) : "";
-	const title = i.source === "slack" ? (i.summary ?? slackText(text, me)) : i.title;
+	const title = i.source === "slack" ? (i.summary ?? plainText(text, me)) : i.title;
 	const service = i.source === "manual" ? todoService(i.title) : undefined;
 	const linked = linkedServices(text).filter((s) => s !== "slack");
 	return (

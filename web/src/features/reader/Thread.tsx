@@ -1,10 +1,7 @@
-import type { ReactNode } from "react";
 import { tsToMs, type SlackMessage } from "../../../../server/slack.ts";
 import type { Ticket } from "../../api.ts";
 import { IconBubble, IconDown } from "../../ui/icons.tsx";
-import { ServiceMark } from "../../ui/ServiceMark.tsx";
-import { serviceFor } from "../../ui/services.ts";
-import { MENTION_ME, slackParts } from "../../ui/slackText.ts";
+import { RichText } from "../../ui/RichText.tsx";
 import { clock } from "../../ui/time.ts";
 import { foldThread, isTrigger } from "../inbox/inbox.ts";
 
@@ -22,7 +19,7 @@ export function Thread({ ticket: t, me, now }: { ticket: Ticket; me: string | nu
 					<time>{clock(tsToMs(m.ts), now)}</time>
 					{trigger && t.kind !== "none" && <span className="msg-tag">{t.kind === "action" ? "依頼" : "返信先"}</span>}
 				</p>
-				<p className="msg-text">{messageBody(m.text, me)}</p>
+				<RichText className="msg-text" text={m.text} me={me} />
 			</li>
 		);
 	};
@@ -40,32 +37,5 @@ export function Thread({ ticket: t, me, now }: { ticket: Ticket; me: string | nu
 			)}
 			<ol>{open.map(message)}</ol>
 		</section>
-	);
-}
-
-function messageBody(raw: string, me: string | null): ReactNode {
-	return slackParts(raw, me).map(({ text, url }, index) => {
-		if (!url) return withMentions(text);
-		const service = serviceFor(url);
-		if (!service) return text;
-		return (
-			<span className="service-url" key={index}>
-				<ServiceMark service={service} />
-				{text}
-			</span>
-		);
-	});
-}
-
-function withMentions(text: string): ReactNode {
-	return text.split(MENTION_ME).flatMap((part, i) =>
-		i === 0
-			? [part]
-			: [
-					<span key={i} className="mention">
-						{MENTION_ME}
-					</span>,
-					part,
-				],
 	);
 }

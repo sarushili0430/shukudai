@@ -136,7 +136,11 @@ const draftWire = z.object({
 const researchWire = z.object({
 	ok: z.boolean().describe("false if the run could not look anything up at all"),
 	error: z.string().nullable(),
-	findings: z.string().describe("what the documents say about the question, in plain Japanese, at most about 600 characters"),
+	findings: z
+		.string()
+		.describe(
+			"material for the user to think with, in readable Japanese, at most about 400 characters: one summary paragraph with the background woven in, then optionally up to four '- ' bullets of concrete facts; no headings, no decisions or recommendations, no notes about failed tools",
+		),
 	docs: z
 		.array(
 			z.object({
