@@ -25,10 +25,12 @@ import {
 	type InboxEvent,
 	type Item,
 	type ItemId,
+	type ManualItem,
 	type Selection,
 	type Tab,
 } from "./features/inbox/inbox.ts";
 import { ItemList, nextRowControl, type RowActions } from "./features/inbox/ItemList.tsx";
+import { TodoMenu, type Point, type TodoMenuAction } from "./features/inbox/TodoMenu.tsx";
 import { SyncFoot } from "./features/inbox/SyncFoot.tsx";
 import { Reader, type ReaderCommand } from "./features/reader/Reader.tsx";
 import { SnoozeDialog } from "./features/reader/SnoozeDialog.tsx";
@@ -46,14 +48,17 @@ type Action =
 	| { type: "snooze"; preset: SnoozePreset }
 	| { type: "dismiss" }
 	| { type: "reopen" }
-	| { type: "repeat"; repeat: boolean }
-	| { type: "delete" }
+	| { type: TodoMenuAction }
 	| { type: "restore" };
 
 // Whether the user pressed a key or clicked. A click gets told the key.
 type Via = "key" | "pointer";
 
-type Overlay = { type: "keys" } | { type: "snooze"; item: Item; via: Via } | null;
+type Overlay =
+	| { type: "keys" }
+	| { type: "snooze"; item: Item; via: Via }
+	| { type: "menu"; item: ManualItem; at: Point }
+	| null;
 
 function ticketRequest(id: TicketId, a: Action) {
 	switch (a.type) {
@@ -80,9 +85,11 @@ function todoRequest(id: TodoId, a: Action) {
 		case "reopen":
 			return api.reopenTodo(id);
 		case "repeat":
-			return api.repeatTodo(id, a.repeat);
+			return api.repeatTodo(id);
 		case "delete":
 			return api.deleteTodo(id);
+		case "delete_routine":
+			return api.deleteRoutine(id);
 		case "restore":
 			return api.restoreTodo(id);
 		case "send":
@@ -109,17 +116,24 @@ function doneMessage(i: Item, a: Action, now: number): string {
 		case "reopen":
 			return "未対応に戻しました";
 		case "repeat":
-			return a.repeat ? "平日は毎日出すようにしました" : "毎日くり返すのをやめました";
+			return "平日は毎日出すようにしました";
 		case "delete":
-			return i.source === "manual" && i.routineId ? "今日の分を削除しました。次の平日にまた出ます" : "削除しました";
+			return i.source === "manual" && i.routineId && i.status !== "done"
+				? "今日の分を削除しました。次の平日にまた出ます"
+				: "削除しました";
+		case "delete_routine":
+			return "毎日やることから削除しました";
 		case "restore":
 			return "削除を取り消しました";
 	}
 }
 
+// Whether the action took the item itself away. A finished todo outlives its routine.
+const removes = (i: Item, a: Action) => a.type === "delete" || (a.type === "delete_routine" && i.status !== "done");
+
 // The way back that the toast offers, if there is one.
 function undoFor(before: Item, a: Action, after: Item): { label: string; action: Action } | null {
-	if (a.type === "delete") return { label: "元に戻す", action: { type: "restore" } };
+	if (a.type === "delete" || a.type === "delete_routine") return { label: "元に戻す", action: { type: "restore" } };
 	if (a.type === "repeat") return null;
 	const label = undoLabel(before, after);
 	return label === null ? null : { label, action: { type: "reopen" } };
@@ -318,7 +332,7 @@ export function App() {
 				} else if (shown.current.sel.id === i.id && (document.activeElement === owner || document.activeElement === document.body)) {
 					focusTarget.current = "selection";
 				}
-				if (a.type === "delete") dispatch({ type: "removed", seq: ++seq.current, id: i.id });
+				if (removes(i, a)) dispatch({ type: "removed", seq: ++seq.current, id: i.id });
 				else dispatch({ type: "changed", seq: ++seq.current, item });
 				// A send keeps its row until Slack answers. The reader moves on to the next one at once.
 				if (a.type === "send" && shown.current.sel.id === i.id) {
@@ -372,7 +386,7 @@ export function App() {
 			text: doneMessage(result, a, Date.now()),
 			tone: "done",
 			undo: back && { item: result, ...back, restoreSelection: inReader },
-			hint: via === "pointer" && inReader && a.type !== "repeat" && a.type !== "restore" ? capFor(a.type) : null,
+			hint: via === "pointer" && inReader && a.type !== "repeat" && a.type !== "restore" && a.type !== "delete_routine" ? capFor(a.type) : null,
 		});
 	};
 
@@ -518,6 +532,7 @@ export function App() {
 		},
 		onSnooze: (item) => setOverlay({ type: "snooze", item, via: "pointer" }),
 		onComplete: (item) => void run(item, { type: "dismiss" }, "pointer"),
+		onMenu: (item, at) => setOverlay({ type: "menu", item, at }),
 	};
 
 	return (
@@ -628,8 +643,6 @@ export function App() {
 					<TodoReader
 						key={selected.id}
 						todo={selected}
-						others={rows.filter((i) => i.source === "manual" && i.id !== selected.id && i.status === "open")}
-						actions={actions}
 						now={now}
 						pending={pending.get(selected.id) ?? null}
 						error={failure?.id === selected.id ? failure.message : null}
@@ -637,7 +650,7 @@ export function App() {
 						onMove={move}
 						onBack={backToList}
 						onCommand={(type: ReaderCommand) => perform({ type }, "pointer")}
-						onRepeat={(repeat) => void run(selected, { type: "repeat", repeat }, "pointer")}
+						onMenu={(at) => actions.onMenu(selected, at)}
 					/>
 				) : placeholder !== null ? (
 					<section className="reader empty">
@@ -649,6 +662,18 @@ export function App() {
 			</main>
 			{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
 			{overlay?.type === "keys" && <KeysDialog onClose={() => setOverlay(null)} />}
+			{overlay?.type === "menu" && (
+				<TodoMenu
+					todo={overlay.item}
+					at={overlay.at}
+					deleteCap={capFor("delete")}
+					onClose={() => setOverlay(null)}
+					onPick={(type) => {
+						setOverlay(null);
+						void run(overlay.item, { type }, "pointer");
+					}}
+				/>
+			)}
 			{overlay?.type === "snooze" && (
 				<SnoozeDialog
 					subject={subject(overlay.item)}

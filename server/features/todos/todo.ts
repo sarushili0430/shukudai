@@ -3,7 +3,7 @@ import { brandChecked, type Brand } from "../../slack.ts";
 export type TodoId = Brand<string, "TodoId">;
 export const parseTodoId = (raw: string) => brandChecked<TodoId>(/^[0-9a-f-]{36}$/, "todo id", raw);
 
-export type RoutineId = Brand<string, "RoutineId">;
+type RoutineId = Brand<string, "RoutineId">;
 export const parseRoutineId = (raw: string) => brandChecked<RoutineId>(/^[0-9a-f-]{36}$/, "routine id", raw);
 
 export const TODO_STATUSES = ["open", "snoozed", "done"] as const;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { numOrNull, str, tx, type Db, type Row } from "../../db.ts";
-import { dayOf, isWorkday, parseRoutineId, parseTodoId, transitionTodo, type RoutineId, type Todo, type TodoEvent, type TodoId, type TodoStatus } from "./todo.ts";
+import { dayOf, isWorkday, parseRoutineId, parseTodoId, transitionTodo, type Todo, type TodoEvent, type TodoId, type TodoStatus } from "./todo.ts";
 
 function rowToTodo(r: Row): Todo {
 	return {
@@ -8,14 +8,18 @@ function rowToTodo(r: Row): Todo {
 		title: str(r.title!),
 		status: str(r.status!) as TodoStatus,
 		snoozeUntil: numOrNull(r.snooze_until!),
-		routineId: r.routine_id === null ? null : parseRoutineId(str(r.routine_id!)),
+		routineId: r.live_routine_id === null ? null : parseRoutineId(str(r.live_routine_id!)),
 		createdAt: Number(r.created_at),
 		updatedAt: Number(r.updated_at),
 	};
 }
 
+// Every read goes through this, so a deleted todo is never seen, nor a routine that has ended.
+const SELECT_TODOS = `SELECT t.*, r.id AS live_routine_id FROM todos t
+	LEFT JOIN routines r ON r.id = t.routine_id AND r.deleted_at IS NULL WHERE t.deleted_at IS NULL`;
+
 function getTodo(db: Db, id: TodoId): Todo | null {
-	const row = db.prepare("SELECT * FROM todos WHERE id = ? AND deleted_at IS NULL").get(id);
+	const row = db.prepare(`${SELECT_TODOS} AND t.id = ?`).get(id);
 	return row ? rowToTodo(row) : null;
 }
 
@@ -39,17 +43,10 @@ function startRoutine(db: Db, id: TodoId, title: string, now: number): void {
 	db.prepare("UPDATE todos SET routine_id = ?, routine_day = ?, updated_at = ? WHERE id = ?").run(routineId, dayOf(now), now, id);
 }
 
-// What the routine already made stays, as todos that come once.
-function stopRoutine(db: Db, routineId: RoutineId): void {
-	db.prepare("DELETE FROM routines WHERE id = ?").run(routineId);
-	db.prepare("UPDATE todos SET routine_id = NULL, routine_day = NULL WHERE routine_id = ?").run(routineId);
-}
-
-export function setRepeat(db: Db, id: TodoId, repeat: boolean, now: number): TodoResult {
+export function repeatTodo(db: Db, id: TodoId, now: number): TodoResult {
 	return tx(db, () => {
 		const current = getTodo(db, id);
-		if (current && repeat && current.routineId === null) startRoutine(db, id, current.title, now);
-		if (current && !repeat && current.routineId !== null) stopRoutine(db, current.routineId);
+		if (current && current.routineId === null) startRoutine(db, id, current.title, now);
 		return found(getTodo(db, id));
 	});
 }
@@ -61,9 +58,35 @@ export function deleteTodo(db: Db, id: TodoId, now: number): TodoResult {
 	return found(current);
 }
 
+// Ends the routine this todo belongs to, along with what it has left to do. The finished ones stay as a record.
+// All of them share one deleted_at, which is how restoreTodo knows what went together.
+export function deleteRoutine(db: Db, id: TodoId, now: number): TodoResult {
+	return tx(db, () => {
+		const current = getTodo(db, id);
+		if (!current) return found(null);
+		if (current.routineId === null) return { ok: false, reason: "rejected" };
+		db.prepare("UPDATE routines SET deleted_at = ? WHERE id = ?").run(now, current.routineId);
+		db.prepare("UPDATE todos SET deleted_at = ? WHERE routine_id = ? AND status <> 'done' AND deleted_at IS NULL").run(
+			now,
+			current.routineId,
+		);
+		return found(getTodo(db, id) ?? current);
+	});
+}
+
+// Undoes deleteTodo, or deleteRoutine from any of its todos.
 export function restoreTodo(db: Db, id: TodoId): TodoResult {
-	db.prepare("UPDATE todos SET deleted_at = NULL WHERE id = ?").run(id);
-	return found(getTodo(db, id));
+	return tx(db, () => {
+		const routine = db
+			.prepare("SELECT id, deleted_at FROM routines WHERE deleted_at IS NOT NULL AND id = (SELECT routine_id FROM todos WHERE id = ?)")
+			.get(id);
+		if (routine) {
+			db.prepare("UPDATE todos SET deleted_at = NULL WHERE routine_id = ? AND deleted_at = ?").run(routine.id!, routine.deleted_at!);
+			db.prepare("UPDATE routines SET deleted_at = NULL WHERE id = ?").run(routine.id!);
+		}
+		db.prepare("UPDATE todos SET deleted_at = NULL WHERE id = ?").run(id);
+		return found(getTodo(db, id));
+	});
 }
 
 const DELETED_KEPT_MS = 24 * 60 * 60 * 1000;
@@ -73,14 +96,14 @@ const DELETED_KEPT_MS = 24 * 60 * 60 * 1000;
 function rollRoutines(db: Db, now: number): void {
 	const today = dayOf(now);
 	const midnight = new Date(now).setHours(0, 0, 0, 0);
-	db.prepare("DELETE FROM todos WHERE deleted_at <= ?").run(now - DELETED_KEPT_MS);
+	for (const table of ["todos", "routines"]) db.prepare(`DELETE FROM ${table} WHERE deleted_at <= ?`).run(now - DELETED_KEPT_MS);
 	db.prepare("DELETE FROM todos WHERE status <> 'done' AND routine_day < ? AND updated_at < ?").run(today, midnight);
 	if (!isWorkday(now)) return;
 	const add = db.prepare(
 		`INSERT INTO todos (id, title, status, created_at, updated_at, routine_id, routine_day) VALUES (?, ?, 'open', ?, ?, ?, ?)
 		ON CONFLICT (routine_id, routine_day) DO NOTHING`,
 	);
-	for (const r of db.prepare("SELECT id, title FROM routines ORDER BY created_at, rowid").all()) {
+	for (const r of db.prepare("SELECT id, title FROM routines WHERE deleted_at IS NULL ORDER BY created_at, rowid").all()) {
 		add.run(randomUUID(), str(r.title!), now, now, str(r.id!), today);
 	}
 }
@@ -109,7 +132,7 @@ function wakeSnoozed(db: Db, now: number): void {
 export function listTodos(db: Db, now: number): Todo[] {
 	tx(db, () => rollRoutines(db, now));
 	wakeSnoozed(db, now);
-	const live = db.prepare("SELECT * FROM todos WHERE status <> 'done' AND deleted_at IS NULL ORDER BY created_at, rowid").all();
-	const done = db.prepare("SELECT * FROM todos WHERE status = 'done' AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100").all();
+	const live = db.prepare(`${SELECT_TODOS} AND t.status <> 'done' ORDER BY t.created_at, t.rowid`).all();
+	const done = db.prepare(`${SELECT_TODOS} AND t.status = 'done' ORDER BY t.updated_at DESC LIMIT 100`).all();
 	return [...live, ...done].map(rowToTodo);
 }

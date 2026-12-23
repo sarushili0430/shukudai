@@ -1,9 +1,8 @@
-import type { KeyboardEvent } from "react";
 import { snoozeUntil } from "../../../../server/snooze.ts";
 import type { SnoozePreset } from "../../api.ts";
 import { IconClock } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
-import { Modal } from "../../ui/Modal.tsx";
+import { Modal, stepFocus } from "../../ui/Modal.tsx";
 import { clock } from "../../ui/time.ts";
 
 const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
@@ -11,25 +10,15 @@ const PRESETS: readonly { id: SnoozePreset; label: string }[] = [
 	{ id: "tomorrow_morning", label: "明日の朝" },
 ];
 
-const STEP: Record<string, number> = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 };
-
 export function SnoozeDialog(props: { subject: string; onPick: (preset: SnoozePreset) => void; onClose: () => void }) {
 	const now = Date.now();
-	const onKeyDown = (e: KeyboardEvent<HTMLUListElement>) => {
-		const step = STEP[e.key];
-		if (step === undefined) return;
-		e.preventDefault();
-		const options = [...e.currentTarget.querySelectorAll("button")];
-		const at = options.indexOf(document.activeElement as HTMLButtonElement);
-		options[(at + step + options.length) % options.length]?.focus();
-	};
 	return (
 		<Modal label="スヌーズ" className="palette" onClose={props.onClose}>
 			<p className="palette-head">
 				<span className="palette-title">いつ戻しますか</span>
 				<span className="palette-subject">{props.subject}</span>
 			</p>
-			<ul onKeyDown={onKeyDown}>
+			<ul onKeyDown={stepFocus}>
 				{PRESETS.map((p) => (
 					<li key={p.id}>
 						<button className="option" onClick={() => props.onPick(p.id)}>

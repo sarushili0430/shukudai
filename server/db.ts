@@ -64,7 +64,8 @@ CREATE INDEX IF NOT EXISTS todos_status ON todos (status);
 CREATE TABLE IF NOT EXISTS routines (
 	id TEXT PRIMARY KEY,
 	title TEXT NOT NULL CHECK (title <> ''),
-	created_at INTEGER NOT NULL
+	created_at INTEGER NOT NULL,
+	deleted_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (

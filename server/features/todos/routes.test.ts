@@ -15,8 +15,10 @@ function setup() {
 		const res = await post(`/api/todos/${todo.id}/${path}`, json);
 		return { status: res.status, body: (await res.json()) as { todo?: Todo; error?: string } };
 	};
-	const remove = (todo: Todo) => app.request(`/api/todos/${todo.id}`, { method: "DELETE", headers: { "content-type": "application/json" } });
-	return { ...h, app, post, list, add, act, remove };
+	const del = (path: string) => app.request(path, { method: "DELETE", headers: { "content-type": "application/json" } });
+	const remove = (todo: Todo) => del(`/api/todos/${todo.id}`);
+	const removeRoutine = (todo: Todo) => del(`/api/todos/${todo.id}/routine`);
+	return { ...h, post, list, add, act, remove, removeRoutine };
 }
 
 const DAY = 24 * 60 * MINUTE;
@@ -177,17 +179,57 @@ describe("routines", () => {
 		expect(await open(s)).toEqual(["日報"]);
 	});
 
-	it("turns repeating on and off for an existing todo, keeping today's one", async () => {
+	it("makes an existing todo repeat, with itself as today's one", async () => {
 		const s = setup();
 		const todo = await s.add("日報");
-		expect((await s.act(todo, "repeat", { repeat: true })).body.todo!.routineId).not.toBeNull();
-		expect((await s.act(todo, "repeat", { repeat: true })).status).toBe(200);
-		s.advance(3 * DAY);
-		const [monday] = await s.list();
+		const first = (await s.act(todo, "repeat")).body.todo!;
+		expect(first).toMatchObject({ id: todo.id, routineId: expect.any(String) });
+		expect((await s.act(todo, "repeat")).body.todo!.routineId).toBe(first.routineId);
 		expect(await s.list()).toHaveLength(1);
-		expect((await s.act(monday!, "repeat", { repeat: false })).body.todo).toMatchObject({ status: "open", routineId: null });
+		s.advance(3 * DAY);
+		expect(await open(s)).toEqual(["日報"]);
+	});
+
+	it("deletes a whole routine for good, keeping its finished todos as ordinary records", async () => {
+		const s = setup();
+		await s.act(await routine(s, "日報"), "done");
+		s.advance(3 * DAY);
+		const monday = (await s.list()).find((t) => t.status === "open")!;
+		expect((await s.removeRoutine(monday)).status).toBe(200);
+		expect(await s.list()).toMatchObject([{ title: "日報", status: "done", routineId: null }]);
 		s.advance(DAY);
-		expect(await s.list()).toMatchObject([{ id: monday!.id }]);
+		expect(await open(s)).toEqual([]);
+	});
+
+	it("brings a whole routine back with restore, also when deleted from a finished todo", async () => {
+		const s = setup();
+		const friday = await routine(s, "日報");
+		await s.act(friday, "done");
+		s.advance(3 * DAY);
+		const before = await s.list();
+		expect((await s.removeRoutine(friday)).status).toBe(200);
+		expect(await open(s)).toEqual([]);
+		expect((await s.act(friday, "restore")).status).toBe(200);
+		expect(await s.list()).toEqual(before);
+		s.advance(DAY);
+		expect(await open(s)).toEqual(["日報"]);
+	});
+
+	it("does not bring back a day deleted on its own when the routine is restored", async () => {
+		const s = setup();
+		const friday = await routine(s, "日報");
+		await s.act(friday, "done");
+		s.advance(3 * DAY);
+		await s.remove((await s.list()).find((t) => t.status === "open")!);
+		s.advance(MINUTE);
+		await s.removeRoutine(friday);
+		await s.act(friday, "restore");
+		expect(await open(s)).toEqual([]);
+	});
+
+	it("refuses to delete the routine of a todo that has none", async () => {
+		const s = setup();
+		expect((await s.removeRoutine(await s.add("普通のToDo"))).status).toBe(409);
 	});
 
 	it("keeps a finished one that was reopened the next day", async () => {

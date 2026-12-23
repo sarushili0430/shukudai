@@ -164,7 +164,7 @@ ToDo は、自分が画面から書き足す宿題。Slack とは関係がなく
 
 `todos` テーブルは最初のリリースの後に足した。`CREATE TABLE IF NOT EXISTS` で作るので、前からある DB にも次の起動で表ができる。
 
-API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` と、`POST /api/todos/:id/` の `snooze`、`done`、`reopen`、`repeat`、`restore`。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
+API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` 、`DELETE /api/todos/:id/routine` と、`POST /api/todos/:id/` の `snooze`、`done`、`reopen`、`repeat`、`restore`。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
 
 ### ToDo の状態遷移（`server/features/todos/todo.ts`）
 
@@ -179,16 +179,17 @@ API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` と、`PO
 
 ToDo のスヌーズは、タイマーではなく `GET /api/todos` が終わらせる。一覧を返す前に、`snooze_until` を過ぎた `snoozed` を `open` に戻す。何度呼んでも、2 つのリクエストが重なっても、結果は同じになる。スヌーズの選択肢（3 時間後と、明日の朝 9:00）は `server/snooze.ts` にあり、チケットと ToDo で共有する。
 
-削除はどの状態からでもできる。`deleted_at` を入れるだけなので、トーストの「元に戻す」（`restore`）で元の状態に戻る。チケットは削除できない。行を消すと、sync が同じメッセージをまた拾うため。
+削除と「毎日くり返す」は、一覧の行か詳細を右クリックしたメニュー（`TodoMenu.tsx`）から選ぶ。`⌫` でも削除できる。削除はどの状態からでもできる。`deleted_at` を入れるだけなので、トーストの「元に戻す」（`restore`）で元の状態に戻る。チケットは削除できない。行を消すと、sync が同じメッセージをまた拾うため。
 
 ### 毎日やること（`routines` テーブル）
 
-出勤や退勤の打刻のように、平日に毎日くり返す ToDo。`routines` は `id`、`title`、`created_at` だけを持ち、日ごとの ToDo は `todos` の行として作る。
+出勤や退勤の打刻のように、平日に毎日くり返す ToDo。`routines` は `id`、`title`、`created_at`、`deleted_at` を持ち、日ごとの ToDo は `todos` の行として作る。
 
 - `GET /api/todos` が、一覧を返す前に今日の分を作る（`rollRoutines`）。タイマーは使わない。`(routine_id, routine_day)` が一意なので、何度呼んでも 1 日 1 件になる。
 - 作るのは月曜から金曜まで。サーバーのマシンの時計で決め、祝日は見ない。
 - やり残しは持ち越さない。前の日までの `done` でない分は、一覧を返すときに消す。ただし、今日になって未対応に戻したものは今日のうちは残す。
-- 「毎日くり返す」を付けた ToDo は、その日の分になる。「今日の分を削除」は次の平日にまた出る。「毎日くり返すのをやめる」は `routines` の行を消し、残っている分はふつうの ToDo にする。
+- 「毎日くり返す」を付けた ToDo は、その日の分になる。
+- 「今日の分を削除」は次の平日にまた出る。「毎日やることごと削除」は `routines` の行と、終わっていない分に同じ `deleted_at` を入れる。「元に戻す」（`restore`）は、その時刻が同じものをまとめて戻す。完了した分は記録として残し、ふつうの ToDo として扱う。
 
 ### 画面の一覧の行（`web/src/features/inbox/inbox.ts`）
 
@@ -297,7 +298,7 @@ server/features/todos/      todo.ts（ToDo の型と状態遷移）, store.ts（
 web/src/App.tsx             画面の骨組み。状態、データの読み込み、キー操作の振り分け、レイアウト
 web/src/api.ts, poll.ts     HTTP クライアントと、リクエストを重ねないポーリング
 web/src/ui/                 チケットを知らない部品。icons, Kbd, Modal, Toast, useNow, time.ts, slackText.ts
-web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選択、reducer）, ItemList, SourceMark, AddTodo, SyncFoot,
+web/src/features/inbox/     inbox.ts（行の型、タブ、グループ、選択、reducer）, ItemList, SourceMark, AddTodo, TodoMenu, SyncFoot,
                             Empty, Age
 web/src/features/reader/    Reader, TodoReader, Thread, SnoozeDialog
 web/src/features/shortcuts/ keys.ts（キーの表）, KeysDialog

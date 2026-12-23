@@ -60,9 +60,10 @@ export const api = {
 	snoozeTodo: (id: TodoId, preset: SnoozePreset) => call<ChangedTodo>("POST", `/api/todos/${id}/snooze`, { preset }),
 	doneTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/done`, {}),
 	reopenTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/reopen`, {}),
-	repeatTodo: (id: TodoId, repeat: boolean) => call<ChangedTodo>("POST", `/api/todos/${id}/repeat`, { repeat }),
-	// Answers with the todo as it was, so the toast can offer it back.
+	repeatTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/repeat`, {}),
+	// The deletes answer with the todo as it was, so the toast can offer it back.
 	deleteTodo: (id: TodoId) => call<ChangedTodo>("DELETE", `/api/todos/${id}`, {}),
+	deleteRoutine: (id: TodoId) => call<ChangedTodo>("DELETE", `/api/todos/${id}/routine`, {}),
 	restoreTodo: (id: TodoId) => call<ChangedTodo>("POST", `/api/todos/${id}/restore`, {}),
 };
 
