@@ -112,7 +112,7 @@ const collectWire = z.object({
 const channelsWire = z.object({
 	ok: z.boolean().describe("false if any Slack call failed; never report a failure as zero results"),
 	error: z.string().nullable().describe("why the run failed, when ok is false"),
-	broadcasts: z.array(searchHit).describe("every result of the <!channel> and <!here> searches, unfiltered"),
+	broadcasts: z.array(searchHit).describe("every result of the <!channel> and <!here> searches whose text holds <!channel>, <!here> or <!everyone>"),
 	threadMessages: z.array(searchHit).describe("every result of the with:<@me> search, unfiltered"),
 });
 

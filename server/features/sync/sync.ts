@@ -17,7 +17,7 @@ import {
 	syncLockHolder,
 } from "./runs.ts";
 import { breakdown } from "./unreplied.ts";
-import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
+import { clampSearchedUntil, type SearchWindow } from "./window.ts";
 
 type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number; researchPerSync: number };
 type SyncOutcome =
@@ -37,7 +37,7 @@ function expireSnoozes(db: Db, now: number): number {
 export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
 	const { db, now } = deps;
 	const startedAt = now();
-	const start = startSyncRun(db, startedAt, deps.syncTimeoutMs, (last) => searchWindow(last, Math.floor(startedAt / 1000)));
+	const start = startSyncRun(db, startedAt, deps.syncTimeoutMs);
 	if ("heldBy" in start) {
 		const { id, pid, startedAt: since } = start.heldBy;
 		return { kind: "busy", heldBy: { runId: id, pid, startedAt: since } };

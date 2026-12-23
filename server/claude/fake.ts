@@ -128,7 +128,9 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 			if (ctl.failChannels) return ran({ ok: false, error: "Slack channel search failed (fake)" });
 			const found = inWindow(input).filter((m) => channel(m.channelId).kind === "channel");
 			// Like the real searches: <!channel> also matches the bare word, and with:<@me> finds only threads I posted in.
-			const broadcasts = found.filter((m) => /channel|here/.test(m.text)).map(toHit);
+			const broadcasts = inWindow({ ...input, afterSec: input.broadcastsAfterSec })
+				.filter((m) => channel(m.channelId).kind === "channel" && /channel|here/.test(m.text))
+				.map(toHit);
 			const threadMessages = found
 				.filter((m) => m.userId !== slack.me)
 				.filter((m) => {

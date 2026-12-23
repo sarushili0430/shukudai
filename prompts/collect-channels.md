@@ -12,7 +12,7 @@ Slack 検索ツールの説明に、このユーザー自身の Slack ユーザ�
 
 3 つとも、次の引数を共通に使います。
 
-- `after` = 入力の `afterSec`、`before` = 入力の `beforeSec`（unix 秒を文字列にしたもの）
+- `before` = 入力の `beforeSec`（`after` と同じく、unix 秒を文字列にしたもの）
 - `channel_types` = `"public_channel,private_channel"`
 - `sort` = `"timestamp"`、`sort_dir` = `"asc"`
 - `include_context` = false、`response_format` = `"detailed"`、`limit` = 20
@@ -20,15 +20,19 @@ Slack 検索ツールの説明に、このユーザー自身の Slack ユーザ�
 
 3 つの違いは次のとおりです。
 
-1. 全員宛て: `keywords` = `["<!channel>"]`、`filters` = `""`、`only_my_channels` = true。結果は `broadcasts` に入れます。
-2. その場の人宛て: `keywords` = `["<!here>"]`、`filters` = `""`、`only_my_channels` = true。結果は `broadcasts` に入れます。
-3. 自分が発言したスレッドの、ほかの人の発言: `keywords` = `[]`、`filters` = `"with:<@ME> -from:<@ME>"`。結果は `threadMessages` に入れます。
+1. 全員宛て: `after` = 入力の `broadcastsAfterSec`、`keywords` = `["<!channel>"]`、`filters` = `""`、`only_my_channels` = true。結果は `broadcasts` に入れます。
+2. その場の人宛て: `after` = 入力の `broadcastsAfterSec`、`keywords` = `["<!here>"]`、`filters` = `""`、`only_my_channels` = true。結果は `broadcasts` に入れます。
+3. 自分が発言したスレッドの、ほかの人の発言: `after` = 入力の `afterSec`、`keywords` = `[]`、`filters` = `"with:<@ME> -from:<@ME>"`。結果は `threadMessages` に入れます。
 
 結果の最後に cursor があれば、同じ引数に `cursor` を足して、最後のページまでめくります。
 
 ## broadcasts と threadMessages の作り方
 
-検索結果 1 件が 1 件です。bot の発言も、関係なさそうな発言も、見つけたものはすべて入れます。1 と 2 の両方に出たメッセージは 1 件にまとめます。3 に出たものは、1 や 2 に出ていても `threadMessages` に入れます。
+検索結果 1 件が 1 件です。bot の発言も、関係なさそうな発言も入れます。落とすのは次のものだけです。
+
+- 1 と 2 の検索は、URL などに channel や here という語があるだけの発言も返します。本文に `<!channel>`、`<!here>`、`<!everyone>` のどれかの文字列がないものは、`broadcasts` に入れません（`<!here|here>` のように `|` が続く形は入れます）。
+
+1 と 2 の両方に出たメッセージは 1 件にまとめます。3 に出たものは、1 や 2 に出ていても `threadMessages` に入れます。
 
 {{HIT}}
 

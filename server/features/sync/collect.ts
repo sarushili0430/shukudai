@@ -75,7 +75,7 @@ export async function collect(db: Db, runner: ClaudeRunner, window: SearchWindow
 	const knownMe = myUserId(db);
 	const following = knownMe ? threadsToFollow(ticketsWithStatus(db, ["drafting", "open", "snoozed"]), knownMe) : [];
 	const [searchRun, channelsRun, followRun] = await Promise.all([
-		runner.collect(window),
+		runner.collect({ afterSec: window.afterSec, beforeSec: window.beforeSec }),
 		runner.collectChannels(window),
 		following.length > 0 ? runner.threads({ conversations: following, newOnly: true }) : null,
 	]);
