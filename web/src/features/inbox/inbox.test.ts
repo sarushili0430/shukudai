@@ -78,6 +78,7 @@ function todo(over: Partial<Todo> = {}): ManualItem {
 
 const status: Status = {
 	running: false,
+	offline: false,
 	lastSuccessAt: null,
 	lastRun: null,
 	consecutiveFailures: 0,
@@ -386,6 +387,11 @@ describe("inboxZero", () => {
 	it("does not celebrate while syncs fail, whether or not one ever worked", () => {
 		expect(inboxZero({ ...status, lastSuccessAt: 5000, consecutiveFailures: 2 })).toBe("failing");
 		expect(inboxZero({ ...status, consecutiveFailures: 1 })).toBe("failing");
+	});
+
+	it("says offline first, over earlier failures and over a sync that worked", () => {
+		expect(inboxZero({ ...status, offline: true, lastSuccessAt: 5000 })).toBe("offline");
+		expect(inboxZero({ ...status, offline: true, consecutiveFailures: 2 })).toBe("offline");
 	});
 });
 

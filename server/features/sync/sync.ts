@@ -19,9 +19,17 @@ import {
 import { breakdown } from "./unreplied.ts";
 import { clampSearchedUntil, searchWindow, type SearchWindow } from "./window.ts";
 
-type SyncDeps = { db: Db; runner: ClaudeRunner; now: () => number; syncTimeoutMs: number; researchPerSync: number };
+type SyncDeps = {
+	db: Db;
+	runner: ClaudeRunner;
+	online: () => Promise<boolean>;
+	now: () => number;
+	syncTimeoutMs: number;
+	researchPerSync: number;
+};
 type SyncOutcome =
 	| { kind: "done"; runId: number; ok: boolean; error: string | null }
+	| { kind: "offline" }
 	| { kind: "busy"; heldBy: { runId: number; pid: number | null; startedAt: number } };
 
 function expireSnoozes(db: Db, now: number): number {
@@ -33,9 +41,14 @@ function expireSnoozes(db: Db, now: number): number {
 }
 
 // The steps of "sync の流れ" in docs/design.md, in order. Sync never touches a ticket in sending.
-// Refuses to start while another process, or this one, has a sync in progress.
+// Refuses to start while another process, or this one, has a sync in progress. Offline it only wakes snoozes,
+// and leaves no run behind, so that being offline never counts as a failed sync.
 export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
 	const { db, now } = deps;
+	if (!(await deps.online())) {
+		expireSnoozes(db, now());
+		return { kind: "offline" };
+	}
 	const startedAt = now();
 	const start = startSyncRun(db, startedAt, deps.syncTimeoutMs, (last) => searchWindow(last, Math.floor(startedAt / 1000)));
 	if ("heldBy" in start) {
@@ -80,11 +93,19 @@ async function collectAndDraft({ db, runner, now, researchPerSync }: SyncDeps, r
 // At most one sync at a time in this process. runSync's lock covers other processes.
 export function createSyncer(deps: SyncDeps) {
 	let inFlight: Promise<SyncOutcome> | null = null;
+	let offline = false;
+	// Set as each probe answers, not when the sync ends, so the page shows a sync that got through as running.
+	const online = async () => {
+		const answer = await deps.online();
+		offline = !answer;
+		return answer;
+	};
 	return {
+		offline: () => offline,
 		running: () => inFlight !== null || syncLockHolder(deps.db, deps.now(), deps.syncTimeoutMs) !== null,
 		trigger(): Promise<SyncOutcome> | null {
 			if (inFlight) return null;
-			inFlight = runSync(deps).finally(() => {
+			inFlight = runSync({ ...deps, online }).finally(() => {
 				inFlight = null;
 			});
 			return inFlight;

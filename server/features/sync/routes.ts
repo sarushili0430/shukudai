@@ -5,18 +5,21 @@ import type { Syncer } from "./sync.ts";
 
 export type SyncHealth = {
 	running: boolean;
+	// The last probe found no connection. Sync waits for one, and the failures below are not news until then.
+	offline: boolean;
 	lastSuccessAt: number | null;
 	lastRun: SyncRun | null;
 	// Failed runs since the last success. The header turns red when this is above zero.
 	consecutiveFailures: number;
 };
 
-function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHealth {
+function syncHealth(runs: readonly SyncRun[], running: boolean, offline: boolean): SyncHealth {
 	const finished = runs.filter((r) => r.status !== "running");
 	const lastOk = finished.find((r) => r.status === "ok");
 	const failures = lastOk ? finished.indexOf(lastOk) : finished.length;
 	return {
 		running,
+		offline,
 		lastSuccessAt: lastOk ? (lastOk.finishedAt ?? lastOk.startedAt) : null,
 		lastRun: finished[0] ?? null,
 		consecutiveFailures: failures,
@@ -30,7 +33,7 @@ export function syncRoutes({ db, syncer, mode, intervalMs }: SyncRouteDeps) {
 
 	app.get("/api/status", (c) =>
 		c.json({
-			...syncHealth(recentRuns(db), syncer.running()),
+			...syncHealth(recentRuns(db), syncer.running(), syncer.offline()),
 			myUserId: myUserId(db),
 			mode,
 			intervalMs,

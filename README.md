@@ -6,6 +6,8 @@ Every little thing is a task. Shukudai handles everything.
 
 Slack には Claude Code の `claude -p` と claude.ai の Slack コネクターだけを使って触れます。Slack アプリや Slack のトークンは要りません。
 
+オフラインの間は同期を止め、失敗には数えません。ネットワークにつながると、30 秒ほどで自動的に同期を始めます。
+
 ## 必要なもの
 
 - macOS

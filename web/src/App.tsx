@@ -143,7 +143,7 @@ const SAVE_DELAY_MS = 800;
 const narrow = () => window.matchMedia("(max-width: 780px)").matches;
 
 function syncFailure(status: Status | null): string | null {
-	if (!status || status.consecutiveFailures === 0) return null;
+	if (!status || status.offline || status.consecutiveFailures === 0) return null;
 	const what =
 		status.consecutiveFailures === 1 ? "直近の同期に失敗しました" : `同期に${status.consecutiveFailures}回続けて失敗しています`;
 	return `${what}。エラー: ${status.lastRun?.error ?? "不明"}`;

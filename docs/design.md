@@ -217,6 +217,8 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 
 ## sync の流れ
 
+始める前に、`claude -p` が使う `api.anthropic.com:443` へ TCP で接続できるかを 5 秒まで試す（`server/online.ts`）。つながらなければオフラインとみなし、下の 1 だけを行って終える。`claude -p` は起動せず、`sync_runs` にも書かないので、失敗には数えない。オフラインの間は 30 秒おきに試し、つながったらそのまま sync に進む。`sync:once` は `refused: offline` と表示して終了コード 2 で終わる。見るのは接続できるかだけなので、ログイン画面で止まる Wi-Fi などでは sync を始め、これまでどおり失敗として記録することがある。
+
 1. `snoozed` のうち期限が過ぎたものを `open` にする。
 2. collect と collect-channels を並列に実行する。同時に、生きたチケット（`drafting`、`open`、`snoozed`）のうち、自分がまだ発言していないチャンネルのスレッドを threads で読む（follow）。読むのは、チケットが持つ最後の発言より後だけ（`newOnly`）。自分が発言したスレッドの続きは `with:` の検索が拾うので読まない。検索は初回は 3 日前から検索する。以降は前回の `searchedUntil` の 15 分前から検索する。期間を重ねるのは、検索への反映が遅れる分を取りこぼさないため。
 3. どちらかの検索が `ok: false` なら、`sync_runs` に失敗を記録して終える。チケットには触れない。follow の失敗では sync を失敗にしない。読めなくなった会話が 1 つあるだけで、同期が止まり続けないようにするため。次の sync が同じところから読み直す。失敗は `pnpm sync:report` に出る。
@@ -285,6 +287,7 @@ research には `--allowedTools` を渡さない。代わりに `--settings` で
 server/index.ts             起動、scheduler、起動時の reconcile
 server/app.ts               Hono のアプリ。Host と Content-Type の検査、各 feature のルートと静的ファイル
 server/config.ts            環境変数
+server/online.ts            ネットワークにつながっているか（TCP の接続を試す）
 server/db.ts                node:sqlite、スキーマの作成と列の追加、行の読み出し
 server/http.ts              ルートが共有する :id と JSON 本文の parse
 server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）

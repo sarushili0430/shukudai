@@ -145,9 +145,10 @@ export function clearedToday(items: readonly Item[], now: number): number {
 }
 
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
-export type InboxZero = "unsynced" | "failing" | "clear";
+export type InboxZero = "offline" | "unsynced" | "failing" | "clear";
 
 export function inboxZero(status: Status | null): InboxZero {
+	if (status?.offline) return "offline";
 	if (status && status.consecutiveFailures > 0) return "failing";
 	return status?.lastSuccessAt ? "clear" : "unsynced";
 }

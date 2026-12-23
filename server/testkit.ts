@@ -27,6 +27,7 @@ export function harness(controls: Partial<FakeControls> = {}) {
 		messages: [],
 	};
 	const runner = createFakeRunner(slack, controls, now);
+	const network = { online: true };
 	let seq = 0;
 
 	const say = (m: Partial<FakeMessage> & { text: string; minutesAgo: number }): FakeMessage => {
@@ -54,7 +55,8 @@ export function harness(controls: Partial<FakeControls> = {}) {
 		db,
 		runner,
 		slack,
-		deps: { db, runner, now, syncTimeoutMs: 60 * MINUTE, researchPerSync: 3 },
+		network,
+		deps: { db, runner, online: async () => network.online, now, syncTimeoutMs: 60 * MINUTE, researchPerSync: 3 },
 		now,
 		advance: (ms: number) => {
 			clock += ms;

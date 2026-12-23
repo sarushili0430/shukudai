@@ -159,6 +159,25 @@ describe("sync", () => {
 		expect(h.all()).toMatchObject([{ status: "open", snoozeUntil: null }]);
 	});
 
+	it("offline runs nothing and records no run, but still wakes a snooze, and catches up once online", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 後で", minutesAgo: 5 });
+		await runSync(h.deps);
+		applyEvent(h.db, h.all()[0]!.id, { type: "snooze", until: h.now() + 60 * MINUTE }, h.now());
+		const before = { calls: { ...h.runner.calls }, runs: recentRuns(h.db) };
+
+		h.network.online = false;
+		h.advance(61 * MINUTE);
+		h.say({ text: "<@UME> オフライン中の依頼", minutesAgo: 30 });
+		expect(await runSync(h.deps)).toEqual({ kind: "offline" });
+		expect({ calls: h.runner.calls, runs: recentRuns(h.db) }).toEqual(before);
+		expect(h.all()).toMatchObject([{ status: "open", snoozeUntil: null }]);
+
+		h.network.online = true;
+		expect(await runSync(h.deps)).toMatchObject({ kind: "done", ok: true });
+		expect(h.all().map((t) => t.context[0]!.text)).toEqual(["<@UME> 後で", "<@UME> オフライン中の依頼"]);
+	});
+
 	it("does not touch a ticket that is being sent", async () => {
 		const h = harness();
 		const asked = h.say({ text: "<@UME> 送ってください", minutesAgo: 5 });

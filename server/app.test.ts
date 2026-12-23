@@ -94,6 +94,25 @@ describe("api", () => {
 		expect(status.lastSuccessAt).not.toBeNull();
 	});
 
+	it("reports offline without counting a failure, and leaves it as soon as a sync gets through", async () => {
+		const s = await setup();
+		const status = async () => (await s.app.request("/api/status")).json();
+		s.network.online = false;
+		await s.post("/api/sync");
+		await vi.waitFor(async () => expect(await status()).toMatchObject({ offline: true, running: false, consecutiveFailures: 0 }));
+
+		s.network.online = true;
+		let during: unknown;
+		const collect = s.runner.collect.bind(s.runner);
+		s.runner.collect = async (input) => {
+			during = await status();
+			return collect(input);
+		};
+		await s.post("/api/sync");
+		await vi.waitFor(async () => expect(await status()).toMatchObject({ offline: false, running: false }));
+		expect(during).toMatchObject({ offline: false, running: true });
+	});
+
 	it("refuses foreign Host headers and non-JSON writes", async () => {
 		const s = await setup();
 		expect((await s.app.request("http://evil.example/api/tickets")).status).toBe(403);

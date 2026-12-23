@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createFakeRunner } from "./claude/fake.ts";
 import { demoSlack } from "./claude/fixtures.ts";
 import { createClaudeRunner, type ClaudeRunner } from "./claude/runner.ts";
+import { canConnect } from "./online.ts";
 
 const REPO = resolve(import.meta.dirname, "..");
 
@@ -62,4 +63,10 @@ type Config = ReturnType<typeof loadConfig>;
 export function createRunner(config: Config): ClaudeRunner {
 	if (!config.fake) return createClaudeRunner(config.claude);
 	return createFakeRunner(demoSlack(Date.now()), { sendDelayMs: 1500, failCollectAfter: config.fakeFailCollectAfter });
+}
+
+// Probes the host claude -p needs: without it a sync can only fail.
+export function createOnlineCheck(config: Config): () => Promise<boolean> {
+	if (config.fake) return async () => true;
+	return () => canConnect("api.anthropic.com", 443, 5_000);
 }
