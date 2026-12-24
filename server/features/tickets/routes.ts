@@ -19,7 +19,7 @@ export function respond(c: Context, r: ApplyResult, okStatus: 200 | 202 = 200) {
 export function ticketRoutes({ db, now }: { db: Db; now: () => number }) {
 	const app = new Hono();
 
-	app.get("/api/tickets", (c) => c.json({ tickets: listTickets(db) }));
+	app.get("/api/tickets", (c) => c.json({ tickets: listTickets(db, now()) }));
 
 	app.put("/api/tickets/:id/draft", async (c) => {
 		const id = ticketId(c);

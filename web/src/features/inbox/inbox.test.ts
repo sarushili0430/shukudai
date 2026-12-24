@@ -133,6 +133,12 @@ describe("tabs", () => {
 		expect(listed.map((t) => t.id).sort()).toEqual(all.map((t) => t.id).sort());
 	});
 
+	it("lists 不要に分類 newest first, and no group at all when a tab is empty", () => {
+		const [older, newer] = [ticket({ status: "not_needed", receivedAt: 1000 }), ticket({ status: "not_needed", receivedAt: 2000 })];
+		expect(rows("not_needed", [older, newer])).toEqual([newer, older]);
+		for (const tab of TABS) expect(groupsFor(tab.id, []), tab.label).toEqual([]);
+	});
+
 	it("keeps personal todos after Slack requests, oldest first within each group", () => {
 		const reply = ticket({ kind: "reply", receivedAt: 1000 });
 		const later = todo({ createdAt: 4000 });

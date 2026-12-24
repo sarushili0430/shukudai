@@ -593,7 +593,7 @@ export function App() {
 							onClick={() => openTab(t.id)}
 						>
 							{t.label}
-							{counts && <span className="count">{counts[t.id]}</span>}
+							{counts && t.counted && <span className="count">{counts[t.id]}</span>}
 						</button>
 					))}
 				</nav>

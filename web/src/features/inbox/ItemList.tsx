@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { LISTED_DAYS } from "../../../../server/retention.ts";
 import { IconCheck, IconClock } from "../../ui/icons.tsx";
 import { ServiceMark } from "../../ui/ServiceMark.tsx";
 import { linkedServices, todoService } from "../../ui/services.ts";
@@ -151,6 +152,9 @@ export function ItemList(props: {
 				<p className="list-empty">{EMPTY_LIST[props.tab]}</p>
 			)}
 			{props.groups.map((group) => <ItemGroup key={group.label} group={group} {...props} />)}
+			{(props.tab === "not_needed" || props.tab === "done") && props.groups.length > 0 && (
+				<p className="list-empty">{LISTED_DAYS}日たつと一覧から消えます</p>
+			)}
 		</section>
 	);
 }
@@ -158,6 +162,6 @@ export function ItemList(props: {
 const EMPTY_LIST: Record<Tab, string> = {
 	todo: "未対応の宿題はありません",
 	snoozed: "スヌーズ中の宿題はありません",
-	not_needed: "不要に分類された宿題はありません",
-	done: "完了した宿題はまだありません",
+	not_needed: `この${LISTED_DAYS}日間に不要に分類された宿題はありません`,
+	done: `この${LISTED_DAYS}日間に完了した宿題はありません`,
 };
