@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { numOrNull, str, tx, type Db, type Row } from "../../db.ts";
 import { dayOf, isWorkday } from "../../day.ts";
+import { listedSince } from "../../retention.ts";
 import { parseRoutineId, parseTodoId, transitionTodo, type Todo, type TodoEvent, type TodoId, type TodoStatus } from "./todo.ts";
 
 function rowToTodo(r: Row): Todo {
@@ -129,11 +130,11 @@ function wakeSnoozed(db: Db, now: number): void {
 	for (const r of due) applyTodoEvent(db, parseTodoId(str(r.id!)), { type: "snooze_expired" }, now);
 }
 
-// Every open or snoozed todo, oldest first, then the latest 100 done.
+// Every open or snoozed todo, oldest first, then the lately done. Older done ones stay in the database, their only copy.
 export function listTodos(db: Db, now: number): Todo[] {
 	tx(db, () => rollRoutines(db, now));
 	wakeSnoozed(db, now);
 	const live = db.prepare(`${SELECT_TODOS} AND t.status <> 'done' ORDER BY t.created_at, t.rowid`).all();
-	const done = db.prepare(`${SELECT_TODOS} AND t.status = 'done' ORDER BY t.updated_at DESC LIMIT 100`).all();
+	const done = db.prepare(`${SELECT_TODOS} AND t.status = 'done' AND t.updated_at >= ? ORDER BY t.updated_at DESC`).all(listedSince(now));
 	return [...live, ...done].map(rowToTodo);
 }

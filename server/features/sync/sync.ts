@@ -1,6 +1,6 @@
 import type { ClaudeRunner } from "../../claude/runner.ts";
 import type { Db } from "../../db.ts";
-import { applyEvent, ticketsWithStatus } from "../tickets/store.ts";
+import { applyEvent, forgetOldTickets, ticketsWithStatus } from "../tickets/store.ts";
 import { catchUpOneDay, type CatchUpTrace } from "./catch-up.ts";
 import { collect, type CollectTrace } from "./collect.ts";
 import { draftPending } from "./draft.ts";
@@ -47,6 +47,7 @@ export async function runSync(deps: SyncDeps): Promise<SyncOutcome> {
 	const { runId, window } = start;
 	try {
 		recordSnoozesExpired(db, runId, expireSnoozes(db, startedAt));
+		forgetOldTickets(db, startedAt);
 		return await collectAndDraft(deps, runId, window);
 	} catch (err) {
 		const error = `internal error: ${err instanceof Error ? err.message : String(err)}`;
