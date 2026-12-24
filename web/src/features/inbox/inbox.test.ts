@@ -11,6 +11,7 @@ import {
 	foldThread,
 	groupsFor,
 	inboxZero,
+	isJudging,
 	isTrigger,
 	nextWake,
 	reduce,
@@ -77,6 +78,7 @@ function todo(over: Partial<Todo> = {}): ManualItem {
 
 const status: Status = {
 	running: false,
+	judgingSince: null,
 	lastSuccessAt: null,
 	lastRun: null,
 	consecutiveFailures: 0,
@@ -161,6 +163,23 @@ describe("tabs", () => {
 		expect(rows("snoozed", all)).toContain(snoozed);
 		expect(rows("done", all)).toEqual([done, sent]);
 		expect(countsFor(all)).toEqual({ todo: 0, snoozed: 2, not_needed: 0, done: 2 });
+	});
+});
+
+describe("isJudging", () => {
+	const judging: Status = { ...status, running: true, judgingSince: 5000 };
+	const drafting = (createdAt: number) => ticket({ status: "drafting", kind: null, createdAt });
+
+	it("holds back a ticket the sync in progress just made, until it is judged", () => {
+		expect(isJudging(drafting(5000), judging)).toBe(true);
+		expect(isJudging(ticket({ status: "open", createdAt: 6000 }), judging)).toBe(false);
+		expect(isJudging(todo({ createdAt: 6000 }), judging)).toBe(false);
+	});
+
+	it("lists a ticket that failed to draft, also while the next sync tries again", () => {
+		expect(isJudging(drafting(6000), { ...status, running: true })).toBe(false);
+		expect(isJudging(drafting(6000), status)).toBe(false);
+		expect(isJudging(drafting(4000), judging)).toBe(false);
 	});
 });
 
@@ -353,17 +372,21 @@ describe("nextWake", () => {
 
 describe("inboxZero", () => {
 	it("celebrates only after a sync that worked", () => {
-		expect(inboxZero({ ...status, lastSuccessAt: 5000 })).toBe("clear");
+		expect(inboxZero({ ...status, lastSuccessAt: 5000 }, 0)).toBe("clear");
 	});
 
 	it("does not celebrate before the first sync", () => {
-		expect(inboxZero(null)).toBe("unsynced");
-		expect(inboxZero(status)).toBe("unsynced");
+		expect(inboxZero(null, 0)).toBe("unsynced");
+		expect(inboxZero(status, 0)).toBe("unsynced");
 	});
 
 	it("does not celebrate while syncs fail, whether or not one ever worked", () => {
-		expect(inboxZero({ ...status, lastSuccessAt: 5000, consecutiveFailures: 2 })).toBe("failing");
-		expect(inboxZero({ ...status, consecutiveFailures: 1 })).toBe("failing");
+		expect(inboxZero({ ...status, lastSuccessAt: 5000, consecutiveFailures: 2 }, 0)).toBe("failing");
+		expect(inboxZero({ ...status, consecutiveFailures: 1 }, 0)).toBe("failing");
+	});
+
+	it("does not celebrate while new messages are being judged", () => {
+		expect(inboxZero({ ...status, lastSuccessAt: 5000 }, 2)).toBe("judging");
 	});
 });
 

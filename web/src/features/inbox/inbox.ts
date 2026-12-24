@@ -46,6 +46,12 @@ const TODO_TAB: Record<TodoStatus, Tab> = { open: "todo", snoozed: "snoozed", do
 
 export const tabOf = (i: Item) => (i.source === "slack" ? TICKET_TAB[i.status] : TODO_TAB[i.status]);
 
+// A ticket the sync in progress just made, before the draft step has said whether it needs anything. It stays out of
+// the list, or one that needs nothing would show up and vanish. One left over from an earlier sync failed to draft,
+// so it is listed rather than missed.
+export const isJudging = (i: Item, status: Status | null) =>
+	i.source === "slack" && i.status === "drafting" && status !== null && status.judgingSince !== null && i.createdAt >= status.judgingSince;
+
 // When the item started waiting: a message when it arrived, a todo when I wrote it down.
 export const since = (i: Item) => (i.source === "slack" ? i.receivedAt : i.createdAt);
 
@@ -139,9 +145,10 @@ export function nextWake(items: readonly Item[]): { count: number; at: number } 
 }
 
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
-export type InboxZero = "unsynced" | "failing" | "clear";
+export type InboxZero = "judging" | "unsynced" | "failing" | "clear";
 
-export function inboxZero(status: Status | null): InboxZero {
+export function inboxZero(status: Status | null, judging: number): InboxZero {
+	if (judging > 0) return "judging";
 	if (status && status.consecutiveFailures > 0) return "failing";
 	return status?.lastSuccessAt ? "clear" : "unsynced";
 }

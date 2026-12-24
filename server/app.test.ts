@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { runSync } from "./features/sync/sync.ts";
 import { getTicket } from "./features/tickets/store.ts";
-import { ME, harness, testApp } from "./testkit.ts";
+import { ME, MINUTE, harness, testApp } from "./testkit.ts";
 
 async function setup(controls = {}) {
 	const h = harness({ sendDelayMs: 20, ...controls });
@@ -92,6 +92,28 @@ describe("api", () => {
 		const status = (await (await s.app.request("/api/status")).json()) as { consecutiveFailures: number; lastSuccessAt: number };
 		expect(status.consecutiveFailures).toBe(1);
 		expect(status.lastSuccessAt).not.toBeNull();
+	});
+
+	it("says since when new tickets are being judged, until the draft step is over", async () => {
+		const s = await setup();
+		const judgingSince = async () =>
+			((await (await s.app.request("/api/status")).json()) as { judgingSince: number | null }).judgingSince;
+		const seen: Record<string, number | null> = {};
+		const { draft, research } = s.runner;
+		s.runner.draft = async (input) => {
+			seen.draft = await judgingSince();
+			return draft(input);
+		};
+		s.runner.research = async (input) => {
+			seen.research = await judgingSince();
+			return research(input);
+		};
+		s.advance(MINUTE);
+		s.say({ text: "<@UME> 仕様は？", minutesAgo: 0, draftHint: { kind: "reply", summary: "仕様", draft: "確認します", research: "仕様" } });
+		const startedAt = s.now();
+		await runSync(s.deps);
+		expect(seen).toEqual({ draft: startedAt, research: null });
+		expect(await judgingSince()).toBeNull();
 	});
 
 	it("refuses foreign Host headers and non-JSON writes", async () => {
