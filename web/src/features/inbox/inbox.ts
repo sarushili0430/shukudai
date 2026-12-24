@@ -136,14 +136,6 @@ export function nextWake(items: readonly Item[]): { count: number; at: number } 
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
 }
 
-// What I finished by hand: a sent or dismissed ticket, or a done todo. A ticket answered in Slack does not count.
-const cleared = (i: Item) => (i.source === "slack" ? i.status === "sent" || i.status === "dismissed" : i.status === "done");
-
-export function clearedToday(items: readonly Item[], now: number): number {
-	const midnight = new Date(now).setHours(0, 0, 0, 0);
-	return items.filter((i) => cleared(i) && i.updatedAt >= midnight).length;
-}
-
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.
 export type InboxZero = "unsynced" | "failing" | "clear";
 

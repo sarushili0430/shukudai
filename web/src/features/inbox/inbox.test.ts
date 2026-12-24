@@ -7,7 +7,6 @@ import {
 	EMPTY_INBOX,
 	TABS,
 	canAct,
-	clearedToday,
 	countsFor,
 	foldThread,
 	groupsFor,
@@ -343,33 +342,6 @@ describe("nextWake", () => {
 		];
 		expect(nextWake(items)).toEqual({ count: 2, at: 5000 });
 		expect(nextWake([ticket()])).toBeNull();
-	});
-});
-
-describe("clearedToday", () => {
-	// Local wall-clock times, so the expectations hold in any TZ.
-	const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).getTime();
-	const now = at(18, 15);
-
-	it("counts what was sent, dismissed or done since local midnight", () => {
-		const items = [
-			ticket({ status: "sent", updatedAt: at(18, 0) }),
-			ticket({ status: "dismissed", updatedAt: at(18, 9, 30) }),
-			ticket({ status: "sent", updatedAt: at(17, 23, 59) }),
-			todo({ status: "done", updatedAt: at(18, 11) }),
-			todo({ status: "done", updatedAt: at(17, 22) }),
-		];
-		expect(clearedToday(items, now)).toBe(3);
-	});
-
-	it("leaves out what is still waiting, on its way, or was answered in Slack", () => {
-		const items = [
-			...(["open", "drafting", "sending", "snoozed", "not_needed", "auto_done"] as const).map((status) =>
-				ticket({ status, updatedAt: at(18, 10) }),
-			),
-			...(["open", "snoozed"] as const).map((status) => todo({ status, updatedAt: at(18, 10) })),
-		];
-		expect(clearedToday(items, now)).toBe(0);
 	});
 });
 
