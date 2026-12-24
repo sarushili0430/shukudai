@@ -3,7 +3,15 @@ import { IconSync } from "../../ui/icons.tsx";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { clock, elapsed } from "../../ui/time.ts";
 
-export function SyncFoot(props: { status: Status | null; now: number; cleared: number; failing: boolean; onSync: () => void }) {
+export function SyncFoot(props: {
+	status: Status | null;
+	// New tickets not listed yet, because the AI has not said whether they need anything.
+	judging: number;
+	now: number;
+	cleared: number;
+	failing: boolean;
+	onSync: () => void;
+}) {
 	const { status, now } = props;
 	const running = status?.running === true;
 	return (
@@ -19,7 +27,9 @@ export function SyncFoot(props: { status: Status | null; now: number; cleared: n
 					title={status?.lastSuccessAt ? `${elapsed(status.lastSuccessAt, now)}前に同期` : undefined}
 				>
 					{running
-						? "同期中…"
+						? props.judging > 0
+							? `新着${props.judging}件を確認中…`
+							: "同期中…"
 						: status?.lastSuccessAt
 							? `最終同期 ${clock(status.lastSuccessAt, now)}`
 							: "まだ同期していません"}

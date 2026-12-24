@@ -9,12 +9,12 @@ const EMPTY_TAB: Record<Exclude<Tab, "todo">, string> = {
 };
 
 // An empty 未対応 that cannot be trusted yet, and what to say about it instead of the 花丸.
-const UNSURE: Record<Exclude<InboxZero, "clear">, { title: string; body: string }> = {
+const UNSURE: Record<Exclude<InboxZero, "clear" | "judging">, { title: string; body: string }> = {
 	unsynced: { title: "まだ同期していません", body: "Slackで返信を待っているメンションとDMを集めて、ここに並べます。" },
 	failing: { title: "同期できていません", body: "未対応は0件ですが、新しいメンションやDMを取り込めていないかもしれません。" },
 };
 
-export function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () => void }) {
+export function Empty(props: { tab: Tab; inbox: Inbox; judging: number; now: number; onSync: () => void }) {
 	const { tab, inbox, now } = props;
 	if (tab !== "todo") {
 		return (
@@ -23,7 +23,15 @@ export function Empty(props: { tab: Tab; inbox: Inbox; now: number; onSync: () =
 			</section>
 		);
 	}
-	const zero = inboxZero(inbox.status);
+	const zero = inboxZero(inbox.status, props.judging);
+	if (zero === "judging") {
+		return (
+			<section className="reader empty">
+				<p className="empty-title">新着{props.judging}件を確認しています</p>
+				<p>返信や作業が要るものだけ、ここに並べます。</p>
+			</section>
+		);
+	}
 	if (zero !== "clear") {
 		const running = inbox.status?.running === true;
 		return (

@@ -5,6 +5,8 @@ import type { Syncer } from "./sync.ts";
 
 export type SyncHealth = {
 	running: boolean;
+	// When the sync in progress started, until its draft step is over. Tickets it made may still turn out to need nothing.
+	judgingSince: number | null;
 	lastSuccessAt: number | null;
 	lastRun: SyncRun | null;
 	// Failed runs since the last success. The header turns red when this is above zero.
@@ -14,9 +16,11 @@ export type SyncHealth = {
 function syncHealth(runs: readonly SyncRun[], running: boolean): SyncHealth {
 	const finished = runs.filter((r) => r.status !== "running");
 	const lastOk = finished.find((r) => r.status === "ok");
+	const current = running ? runs.find((r) => r.finishedAt === null) : undefined;
 	const failures = lastOk ? finished.indexOf(lastOk) : finished.length;
 	return {
 		running,
+		judgingSince: current && current.drafted === null ? current.startedAt : null,
 		lastSuccessAt: lastOk ? (lastOk.finishedAt ?? lastOk.startedAt) : null,
 		lastRun: finished[0] ?? null,
 		consecutiveFailures: failures,

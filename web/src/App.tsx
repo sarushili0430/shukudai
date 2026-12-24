@@ -12,6 +12,7 @@ import {
 	countsFor,
 	groupsFor,
 	isBusy,
+	isJudging,
 	manualItem,
 	reduce,
 	resolveSelection,
@@ -229,7 +230,9 @@ export function App() {
 	const refresh = useCallback(async () => {
 		const issued = ++seq.current;
 		try {
-			const [tickets, todos, status] = await Promise.all([api.tickets(), api.todos(), api.status()]);
+			// The status goes first. One newer than the list could end the judging of a ticket the list still has as drafting.
+			const status = await api.status();
+			const [tickets, todos] = await Promise.all([api.tickets(), api.todos()]);
 			const before = store.current.items;
 			const items = [...tickets.map(slackItem), ...todos.map(manualItem)];
 			dispatch({ type: "loaded", seq: issued, items, status });
@@ -252,9 +255,11 @@ export function App() {
 		return p.stop;
 	}, [refresh]);
 
-	const groups = useMemo(() => (inbox.items ? groupsFor(tab, inbox.items) : []), [tab, inbox.items]);
+	const listed = useMemo(() => inbox.items && inbox.items.filter((i) => !isJudging(i, inbox.status)), [inbox.items, inbox.status]);
+	const judging = inbox.items && listed ? inbox.items.length - listed.length : 0;
+	const groups = useMemo(() => (listed ? groupsFor(tab, listed) : []), [tab, listed]);
 	const rows = useMemo(() => groups.flatMap((g) => g.items), [groups]);
-	const counts = useMemo(() => (inbox.items ? countsFor(inbox.items) : null), [inbox.items]);
+	const counts = useMemo(() => (listed ? countsFor(listed) : null), [listed]);
 	const sel = resolveSelection(rows, selection);
 	const selected = rows.find((t) => t.id === sel.id) ?? null;
 	// What is on screen, for callbacks that answer after the render that started them.
@@ -613,6 +618,7 @@ export function App() {
 				/>
 				<SyncFoot
 					status={inbox.status}
+					judging={judging}
 					now={now}
 					cleared={inbox.items ? clearedToday(inbox.items, now) : 0}
 					failing={alert !== null}
@@ -657,7 +663,7 @@ export function App() {
 						<p className={loadError ? "error" : "loading"}>{placeholder}</p>
 					</section>
 				) : (
-					<Empty tab={tab} inbox={inbox} now={now} onSync={() => void sync()} />
+					<Empty tab={tab} inbox={inbox} judging={judging} now={now} onSync={() => void sync()} />
 				)}
 			</main>
 			{toast && <Toast toast={toast} onUndo={() => void undo()} onClose={closeToast} />}
