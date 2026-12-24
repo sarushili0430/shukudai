@@ -8,7 +8,6 @@ export function SyncFoot(props: {
 	// New tickets not listed yet, because the AI has not said whether they need anything.
 	judging: number;
 	now: number;
-	cleared: number;
 	failing: boolean;
 	onSync: () => void;
 }) {
@@ -17,11 +16,6 @@ export function SyncFoot(props: {
 	return (
 		<footer className={props.failing ? "side-foot failing" : "side-foot"}>
 			<p className="foot-lines">
-				{props.cleared > 0 && (
-					<span className="cleared">
-						今日 <strong>{props.cleared}</strong>件 片付けました
-					</span>
-				)}
 				<span
 					className={`last-sync${status?.lastSuccessAt && !running ? " synced" : ""}`}
 					title={status?.lastSuccessAt ? `${elapsed(status.lastSuccessAt, now)}前に同期` : undefined}

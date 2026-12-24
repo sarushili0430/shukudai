@@ -160,6 +160,15 @@ collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> 
 
 `sent` と `auto_done` で終わる。`dismissed` は画面の「未対応に戻す」で `open` に戻せる。ただし同じ会話にほかの生きたチケットがあれば `claimed` で断り、1 つの会話に生きたチケットを 2 つ作らない。`snoozed` の `reopen` はスヌーズの解除で、`snooze_until` を消す。sync は `sending` のチケットに触れない。
 
+### 片付いたものの寿命（`server/retention.ts`）
+
+片付いたもの（チケットの `not_needed`、`sent`、`dismissed`、`auto_done` と、ToDo の `done`）は、最後に変わった時刻（`updated_at`）から数えて自動で消える。手で片付ける操作はない。
+
+- 7 日で一覧から外す。`GET /api/tickets` と `GET /api/todos` が返さなくなるだけで、行は残る。
+- 30 日で、チケットの行を本文ごと消す（`forgetOldTickets`）。sync のはじめに行う。`needs_redraft` の立った `not_needed` は、仕分け直しで `open` になるかもしれないので残す。
+- 消すときに、trigger と `context` の全発言の `(channel_id, ts)` を `seen_messages` に移す。同じトランザクションで行う。`existingTickets` はこの表も見るので、どれだけ古い期間を検索し直しても `already_ticket` になり、消したチケットは復活しない。本文は残さない。同じスレッドに来た新しい発言は、新しいチケットになる。
+- ToDo の行は消さない。元のデータがほかになく、1 行も小さいため。
+
 ### ToDo（`todos` テーブル）
 
 ToDo は、自分が画面から書き足す宿題。Slack とは関係がなく、sync も送信も触れない。
@@ -176,7 +185,7 @@ ToDo は、自分が画面から書き足す宿題。Slack とは関係がなく
 
 `todos` テーブルは最初のリリースの後に足した。`CREATE TABLE IF NOT EXISTS` で作るので、前からある DB にも次の起動で表ができる。
 
-API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` 、`DELETE /api/todos/:id/routine` と、`POST /api/todos/:id/` の `snooze`、`done`、`reopen`、`repeat`、`restore`。`GET` は `open` と `snoozed` のすべてと、`done` の新しい 100 件を返す。
+API は `GET /api/todos`、`POST /api/todos`、`DELETE /api/todos/:id` 、`DELETE /api/todos/:id/routine` と、`POST /api/todos/:id/` の `snooze`、`done`、`reopen`、`repeat`、`restore`。`GET` は `open` と `snoozed` のすべてと、この 7 日間に `done` にしたものを返す。
 
 ### ToDo の状態遷移（`server/features/todos/todo.ts`）
 
@@ -217,7 +226,8 @@ type Item = (Ticket & { source: "slack" }) | (Todo & { source: "manual" });
 - 未対応とスヌーズ中では「返信」「確認・作業」「毎日やること」「自分のToDo」に分ける。「その他」「返信案を作成中」も該当するチケットがあるときに表示する。各グループで Slack は受信時刻、ToDo は追加した時刻の古い順に並べる。
 - 同期で作ったばかりの `drafting` のチケットは、draft が要・不要を決めるまでどのタブにも出さず、件数にも入れない（`isJudging`）。不要なものが未対応に一瞬出て消えるのを防ぐため。その間は一覧の下に「新着N件を確認中…」と出す。対象は `/api/status` の `judgingSince`（進行中の同期の開始時刻。draft が終わると null）以降に作ったものだけなので、返信案の作成に失敗したチケットは「返信案を作成中」に出て、次の同期の間も消えない。
 - 未対応の行の時計からスヌーズし、ToDo のチェックで完了できる。行を選ぶボタンとは独立していて、別の行を操作したときは取り消しも含めて読む欄の選択を維持する。会話は依頼のメッセージ以降を開き、それ以前は「前のやり取り」でまとめて開閉する。
-- タブの件数、「今日片付けた」件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
+- 件数を出すタブは、未対応とスヌーズ中だけ。不要に分類と完了は放っておけば消えるので、数を出さない。どちらも新しい順に並べる。
+- タブの件数、スヌーズから次に戻る時刻、空の未対応は、ToDo も数える。
 - `SourceMark.tsx` が受信元を表示する。Slack で届いた Notion のリンクは、受信元が Slack、リンク先が Notion のまま扱う。リンク先や手入力の ToDo の先頭に書かれたサービス名からアイコンを選ぶ処理は `web/src/ui/services.ts` にまとめる。URL はホスト名が指定ドメインまたはそのサブドメインに一致した場合だけ対象になる。
 - `web/public/services/` の SVG は [SVG Logos](https://github.com/gilbarbara/logos)（[Iconify の logos セット](https://icon-sets.iconify.design/logos/)、`@iconify-json/logos` 1.2.21、CC0-1.0）から収録した。各ロゴは各権利者に帰属する。ファビコンの外部取得やリンク先の同期は行わない。
 
@@ -314,6 +324,7 @@ server/db.ts                node:sqlite、スキーマの作成と列の追加�
 server/http.ts              ルートが共有する :id と JSON 本文の parse
 server/slack.ts             Slack の値（ブランド型、ts の比較、メッセージ）
 server/snooze.ts            スヌーズの選択肢と、戻る時刻
+server/retention.ts         片付いたものを一覧と DB に残す日数
 server/day.ts               その日の日付（この Mac の時刻）と、平日かどうか
 server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）,
                             slack-calls.ts（Slack の呼び出しの組み立てと、最後まで読めたかの判定）, slack-text.ts（ツール出力の読み取り）

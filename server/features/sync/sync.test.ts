@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { DM_ALICE, ME, MINUTE, harness } from "../../testkit.ts";
 import { startSend } from "../send/send.ts";
-import { applyEvent, updateDraft } from "../tickets/store.ts";
+import { applyEvent, listTickets, updateDraft } from "../tickets/store.ts";
 import { getRaw, RAW_RUNS_KEPT, recentRuns } from "./runs.ts";
 import { createSyncer, runSync } from "./sync.ts";
 import { runReport } from "./report.ts";
@@ -459,6 +459,67 @@ describe("catching up on @channel", () => {
 		expect(await runSync(h.deps)).toMatchObject({ ok: false });
 		expect(h.runner.calls.broadcasts).toBe(0);
 		expect(days(h)).toEqual([]);
+	});
+});
+
+describe("settled tickets with age", () => {
+	const DAY = 24 * 60 * MINUTE;
+	// As if every search had to start over from the beginning of time.
+	const searchAllAgain = (h: ReturnType<typeof harness>) => {
+		h.db.exec("UPDATE sync_runs SET searched_until = 0");
+		return runSync(h.deps);
+	};
+	const settled = async () => {
+		const h = harness();
+		const asked = h.say({ text: "<@UME> 依頼です", minutesAgo: 5 });
+		h.say({ text: "<@UME> 補足です", minutesAgo: 4, threadTs: asked.ts });
+		h.say({ text: "<@UME> お知らせ", minutesAgo: 3, channelId: DM_ALICE, draftHint: { kind: "none", summary: "お知らせ", draft: "" } });
+		await runSync(h.deps);
+		const ticket = h.all().find((t) => t.status === "open")!;
+		expect(ticket.context).toHaveLength(2);
+		applyEvent(h.db, ticket.id, { type: "dismiss" }, h.now());
+		return { h, asked };
+	};
+
+	it("leave the list after 7 days but stay in the database", async () => {
+		const { h } = await settled();
+		h.advance(7 * DAY);
+		expect(listTickets(h.db, h.now()).map((t) => t.status).sort()).toEqual(["dismissed", "not_needed"]);
+		h.advance(1);
+		expect(listTickets(h.db, h.now())).toEqual([]);
+		await runSync(h.deps);
+		expect(h.all()).toHaveLength(2);
+	});
+
+	it("are deleted after 30 days, and no later search files their messages again", async () => {
+		const { h, asked } = await settled();
+		h.advance(30 * DAY + 1);
+		await runSync(h.deps);
+		expect(h.all()).toEqual([]);
+		// Nothing of the text is left behind.
+		expect(Object.keys(h.db.prepare("SELECT * FROM seen_messages").get()!)).toEqual(["channel_id", "ts"]);
+
+		await searchAllAgain(h);
+		expect(recentRuns(h.db)[0]!.itemsFound).toBe(3);
+		expect(h.all()).toEqual([]);
+
+		// A new message in the same thread is a new request.
+		h.say({ text: "<@UME> もう一度お願いします", minutesAgo: 0, threadTs: asked.ts });
+		h.advance(MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "open" }]);
+	});
+
+	it("never go while they still wait for me, or for the draft step", async () => {
+		const h = harness();
+		h.say({ text: "<@UME> 依頼です", minutesAgo: 5 });
+		h.say({ text: "お知らせ", minutesAgo: 3, channelId: DM_ALICE, draftHint: { kind: "none", summary: "お知らせ", draft: "" } });
+		await runSync(h.deps);
+		h.db.exec("UPDATE tickets SET needs_redraft = 1 WHERE status = 'not_needed'");
+		h.advance(60 * DAY);
+		await runSync(h.deps);
+		expect(h.all().map((t) => t.status).sort()).toEqual(["not_needed", "open"]);
+		expect(listTickets(h.db, h.now()).map((t) => t.status)).toContain("open");
 	});
 });
 

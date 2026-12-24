@@ -23,11 +23,12 @@ export const manualItem = (t: Todo): Item => ({ ...t, source: "manual" });
 
 export type Tab = "todo" | "snoozed" | "not_needed" | "done";
 
-export const TABS: readonly { id: Tab; label: string }[] = [
-	{ id: "todo", label: "未対応" },
-	{ id: "snoozed", label: "スヌーズ中" },
-	{ id: "not_needed", label: "不要に分類" },
-	{ id: "done", label: "完了" },
+// Only what still waits for me shows its count. The other two empty themselves with age, so theirs asks for nothing.
+export const TABS: readonly { id: Tab; label: string; counted: boolean }[] = [
+	{ id: "todo", label: "未対応", counted: true },
+	{ id: "snoozed", label: "スヌーズ中", counted: true },
+	{ id: "not_needed", label: "不要に分類", counted: false },
+	{ id: "done", label: "完了", counted: false },
 ];
 
 const TICKET_TAB: Record<TicketStatus, Tab> = {
@@ -75,9 +76,10 @@ export type Group = { label: string; items: Item[] };
 
 export function groupsFor(tab: Tab, items: readonly Item[]): Group[] {
 	const inTab = items.filter((i) => tabOf(i) === tab);
+	if (inTab.length === 0) return [];
 	if (tab === "done") return [{ label: "", items: inTab.sort((a, b) => b.updatedAt - a.updatedAt) }];
+	if (tab === "not_needed") return [{ label: "", items: inTab.sort((a, b) => since(b) - since(a)) }];
 	const oldestFirst = inTab.sort((a, b) => since(a) - since(b));
-	if (tab === "not_needed") return [{ label: "", items: oldestFirst }];
 	const groups: Group[] = [];
 	for (const [key, label] of Object.entries(KIND_GROUPS)) {
 		const rows = oldestFirst.filter((i) => groupOf(i) === key);
@@ -140,14 +142,6 @@ export function undoLabel(before: Item, after: Item): string | null {
 export function nextWake(items: readonly Item[]): { count: number; at: number } | null {
 	const times = items.flatMap((i) => (i.status === "snoozed" && i.snoozeUntil !== null ? [i.snoozeUntil] : []));
 	return times.length === 0 ? null : { count: times.length, at: Math.min(...times) };
-}
-
-// What I finished by hand: a sent or dismissed ticket, or a done todo. A ticket answered in Slack does not count.
-const cleared = (i: Item) => (i.source === "slack" ? i.status === "sent" || i.status === "dismissed" : i.status === "done");
-
-export function clearedToday(items: readonly Item[], now: number): number {
-	const midnight = new Date(now).setHours(0, 0, 0, 0);
-	return items.filter((i) => cleared(i) && i.updatedAt >= midnight).length;
 }
 
 // What an empty 未対応 can honestly say. Only a list from a sync that worked has earned the 花丸.

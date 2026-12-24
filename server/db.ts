@@ -45,6 +45,13 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status);
 
+-- Messages whose ticket was forgotten: only where and when, never text. Keeps any later search from filing them again.
+CREATE TABLE IF NOT EXISTS seen_messages (
+	channel_id TEXT NOT NULL,
+	ts TEXT NOT NULL,
+	PRIMARY KEY (channel_id, ts)
+) WITHOUT ROWID;
+
 -- Todos I write down myself. Added after the first release, so an existing database gains the table on its next start.
 CREATE TABLE IF NOT EXISTS todos (
 	id TEXT PRIMARY KEY,

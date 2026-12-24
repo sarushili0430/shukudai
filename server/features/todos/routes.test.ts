@@ -97,16 +97,23 @@ describe("todos api", () => {
 		expect((await s.act(todo, "snooze", { preset: "forever" })).status).toBe(400);
 	});
 
-	it("lists only the latest 100 done todos, newest first", async () => {
+	it("lists done todos for 7 days, newest first, and open ones however old", async () => {
 		const s = setup();
-		for (let i = 0; i < 101; i++) {
-			await s.act(await s.add(`t${i}`), "done");
-			s.advance(1);
-		}
-		const titles = (await s.list()).map((t) => t.title);
-		expect(titles).toHaveLength(100);
-		expect(titles[0]).toBe("t100");
-		expect(titles).not.toContain("t0");
+		const open = await s.add("まだ");
+		const first = await s.add("一つ目");
+		const second = await s.add("二つ目");
+		await s.act(first, "done");
+		s.advance(DAY);
+		await s.act(second, "done");
+		const listed = async () => (await s.list()).map((t) => t.title);
+		s.advance(6 * DAY);
+		expect(await listed()).toEqual(["まだ", "二つ目", "一つ目"]);
+		s.advance(1);
+		expect(await listed()).toEqual(["まだ", "二つ目"]);
+		s.advance(60 * DAY);
+		expect(await listed()).toEqual([open.title]);
+		// Only unlisted: nothing else holds a copy.
+		expect(s.db.prepare("SELECT count(*) AS n FROM todos WHERE status = 'done'").get()).toEqual({ n: 2 });
 	});
 });
 

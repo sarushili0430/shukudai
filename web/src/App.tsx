@@ -8,7 +8,6 @@ import {
 	EMPTY_INBOX,
 	TABS,
 	canAct,
-	clearedToday,
 	countsFor,
 	groupsFor,
 	isBusy,
@@ -599,7 +598,7 @@ export function App() {
 							onClick={() => openTab(t.id)}
 						>
 							{t.label}
-							{counts && <span className="count">{counts[t.id]}</span>}
+							{counts && t.counted && <span className="count">{counts[t.id]}</span>}
 						</button>
 					))}
 				</nav>
@@ -620,7 +619,6 @@ export function App() {
 					status={inbox.status}
 					judging={judging}
 					now={now}
-					cleared={inbox.items ? clearedToday(inbox.items, now) : 0}
 					failing={alert !== null}
 					onSync={() => void sync()}
 				/>

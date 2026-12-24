@@ -7,7 +7,6 @@ import {
 	EMPTY_INBOX,
 	TABS,
 	canAct,
-	clearedToday,
 	countsFor,
 	foldThread,
 	groupsFor,
@@ -134,6 +133,12 @@ describe("tabs", () => {
 			return inTab;
 		});
 		expect(listed.map((t) => t.id).sort()).toEqual(all.map((t) => t.id).sort());
+	});
+
+	it("lists 不要に分類 newest first, and no group at all when a tab is empty", () => {
+		const [older, newer] = [ticket({ status: "not_needed", receivedAt: 1000 }), ticket({ status: "not_needed", receivedAt: 2000 })];
+		expect(rows("not_needed", [older, newer])).toEqual([newer, older]);
+		for (const tab of TABS) expect(groupsFor(tab.id, []), tab.label).toEqual([]);
 	});
 
 	it("keeps personal todos after Slack requests, oldest first within each group", () => {
@@ -362,33 +367,6 @@ describe("nextWake", () => {
 		];
 		expect(nextWake(items)).toEqual({ count: 2, at: 5000 });
 		expect(nextWake([ticket()])).toBeNull();
-	});
-});
-
-describe("clearedToday", () => {
-	// Local wall-clock times, so the expectations hold in any TZ.
-	const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).getTime();
-	const now = at(18, 15);
-
-	it("counts what was sent, dismissed or done since local midnight", () => {
-		const items = [
-			ticket({ status: "sent", updatedAt: at(18, 0) }),
-			ticket({ status: "dismissed", updatedAt: at(18, 9, 30) }),
-			ticket({ status: "sent", updatedAt: at(17, 23, 59) }),
-			todo({ status: "done", updatedAt: at(18, 11) }),
-			todo({ status: "done", updatedAt: at(17, 22) }),
-		];
-		expect(clearedToday(items, now)).toBe(3);
-	});
-
-	it("leaves out what is still waiting, on its way, or was answered in Slack", () => {
-		const items = [
-			...(["open", "drafting", "sending", "snoozed", "not_needed", "auto_done"] as const).map((status) =>
-				ticket({ status, updatedAt: at(18, 10) }),
-			),
-			...(["open", "snoozed"] as const).map((status) => todo({ status, updatedAt: at(18, 10) })),
-		];
-		expect(clearedToday(items, now)).toBe(0);
 	});
 });
 

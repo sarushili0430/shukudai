@@ -1,5 +1,6 @@
 import type { SQLInputValue } from "node:sqlite";
-import { numOrNull, sqlList, str, strOrNull, type Db, type Row } from "../../db.ts";
+import { numOrNull, sqlList, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
+import { keptSince, listedSince } from "../../retention.ts";
 import { parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage } from "../../slack.ts";
 import {
 	CLAIMS_CONVERSATION,
@@ -61,18 +62,33 @@ export function ticketsWithStatus(db: Db, statuses: readonly TicketStatus[]): Ti
 	return rows.map(rowToTicket);
 }
 
-const TERMINAL: readonly TicketStatus[] = ["sent", "dismissed", "auto_done"];
+// Statuses that wait for nothing from me. A ticket in one leaves the list, and later the database, with age.
+const SETTLED: readonly TicketStatus[] = ["not_needed", "sent", "dismissed", "auto_done"];
 
-export function listTickets(db: Db): Ticket[] {
-	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !TERMINAL.includes(s)));
-	const done = db
-		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(TERMINAL)}) ORDER BY updated_at DESC LIMIT 100`)
-		.all();
-	return [...live, ...done.map(rowToTicket)];
+export function listTickets(db: Db, now: number): Ticket[] {
+	const live = ticketsWithStatus(db, TICKET_STATUSES.filter((s) => !SETTLED.includes(s)));
+	const settled = db
+		.prepare(`SELECT * FROM tickets WHERE status IN (${sqlList(SETTLED)}) AND updated_at >= ? ORDER BY updated_at DESC`)
+		.all(listedSince(now));
+	return [...live, ...settled.map(rowToTicket)];
+}
+
+// Every message a ticket holds, as its trigger or in its context.
+const messagesOf = (where = "") => `SELECT channel_id, trigger_ts AS ts FROM tickets ${where}
+	UNION SELECT channel_id, json_extract(m.value, '$.ts') FROM tickets, json_each(context_json) AS m ${where}`;
+
+// Deletes old settled tickets with their text, and leaves their messages in seen_messages so that they stay settled.
+// One the draft step still has to look at again may turn out to need me, so it stays.
+export function forgetOldTickets(db: Db, now: number): void {
+	const old = `WHERE status IN (${sqlList(SETTLED)}) AND updated_at < ?1 AND NOT (status = 'not_needed' AND needs_redraft = 1)`;
+	tx(db, () => {
+		db.prepare(`INSERT OR IGNORE INTO seen_messages (channel_id, ts) ${messagesOf(old)}`).run(keptSince(now));
+		db.prepare(`DELETE FROM tickets ${old}`).run(keptSince(now));
+	});
 }
 
 export type ExistingTickets = {
-	// ticketKey of every message a ticket already holds, as its trigger or in its context, whatever its status.
+	// ticketKey of every message a ticket holds or, before it was forgotten, held.
 	keys: ReadonlySet<string>;
 	// conversationKey of each ticket in CLAIMS_CONVERSATION, to the ticket that claims it.
 	claimed: ReadonlyMap<string, TicketId>;
@@ -85,10 +101,7 @@ function conversations(db: Db, statuses: readonly TicketStatus[]): Map<string, T
 
 export function existingTickets(db: Db): ExistingTickets {
 	const rows = db
-		.prepare(
-			`SELECT channel_id, trigger_ts AS ts FROM tickets
-			UNION SELECT channel_id, json_extract(m.value, '$.ts') FROM tickets, json_each(context_json) AS m`,
-		)
+		.prepare(`${messagesOf()} UNION SELECT channel_id, ts FROM seen_messages`)
 		.all();
 	const keys = rows.map((r) => ticketKey({ channelId: parseChannelId(str(r.channel_id!)), triggerTs: parseSlackTs(str(r.ts!)) }));
 	return { keys: new Set(keys), claimed: conversations(db, CLAIMS_CONVERSATION) };
