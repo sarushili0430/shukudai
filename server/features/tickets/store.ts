@@ -1,5 +1,6 @@
 import type { SQLInputValue } from "node:sqlite";
 import { numOrNull, sqlList, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
+import { recordEvent, type JudgementSource } from "./history.ts";
 import { keptSince, listedSince } from "../../retention.ts";
 import { parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage } from "../../slack.ts";
 import {
@@ -179,7 +180,12 @@ export type ApplyResult =
 	| { ok: false; reason: "not_found" | "rejected" | "conflict" | "claimed" };
 
 // Compare-and-set: the UPDATE only lands if the status is still the one the transition was computed from.
-export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number): ApplyResult {
+// A transition and its row in ticket_events land together. source says where a drafted or redrafted event came from.
+export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number, source: JudgementSource | null = null): ApplyResult {
+	return tx(db, () => applyInTx(db, id, event, now, source));
+}
+
+function applyInTx(db: Db, id: TicketId, event: TicketEvent, now: number, source: JudgementSource | null): ApplyResult {
 	const current = getTicket(db, id);
 	if (!current) return { ok: false, reason: "not_found" };
 	const patch = transition(current.status, event);
@@ -198,6 +204,7 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 		.prepare(`UPDATE tickets SET ${sets}, updated_at = ? WHERE id = ? AND status = ?`)
 		.run(...values, now, id, current.status);
 	if (res.changes !== 1) return { ok: false, reason: "conflict" };
+	recordEvent(db, { ticketId: id, event, from: current.status, to: patch.status, at: now, source });
 	return { ok: true, ticket: getTicket(db, id)! };
 }
 

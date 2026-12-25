@@ -34,6 +34,7 @@ Slack には Claude Code の `claude -p` と claude.ai の Slack コネクター
 ## 開発と更新
 
 - `pnpm lint` は [fallow](https://fallow.tools/docs/) で、未使用のコード、重複、feature 間の import のルール（`.fallowrc.json`）を確かめます。CI は PR と main への push のたびに lint、typecheck、test、build を実行します。
+- `pnpm history:report` は、AI の返信案を直さずに送れた割合や、「不要に分類」から戻した件数を表示します。元になる記録（AI に渡した会話、AI の返信案、自分が送った文面、チケットに Slack で直接書いた返信）は、画面には出さず、`~/.shukudai/shukudai.db` に期限なしで残ります。
 - 宿題.app は開くたびに `scripts/deploy.sh` を実行し、CI が通った main の最新に更新してからサーバーを起動します。CI がまだ終わっていないときやオフラインのときは、今のコードのまま開きます。チェックアウトを `git pull` で進めただけでビルドしていないときも、ビルドし直してから開きます（最後にビルドした commit は `web/dist/commit` にあります）。更新でアプリ自体（`mac/`、アイコン、`scripts/install-mac-app.sh`）が変わったときは、作り直したアプリを開き直します。開いたままのアプリに反映するには、ウインドウを閉じて開き直すか、`scripts/deploy.sh` を手で実行します。経過は `~/.shukudai/logs/deploy.log` に残ります。
 
 ## 設定

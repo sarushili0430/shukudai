@@ -109,6 +109,38 @@ CREATE TABLE IF NOT EXISTS broadcast_days (
 	error TEXT
 );
 
+-- What the draft step said about a ticket, one row per answer, with everything it was given. Unlike the ticket, a row is
+-- never overwritten or deleted, so it can be judged later. Only for evaluation: no route reads this table or the next.
+CREATE TABLE IF NOT EXISTS judgements (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ticket_id TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	input_json TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN (${sqlList(TICKET_KINDS)})),
+	summary TEXT NOT NULL,
+	draft TEXT NOT NULL,
+	research TEXT,
+	-- 0 when the ticket kept the text I had written instead of this draft.
+	draft_used INTEGER NOT NULL,
+	model TEXT NOT NULL,
+	prompt_hash TEXT NOT NULL
+);
+
+-- What then happened to the ticket, one row per transition. What it says about a judgement is decided in history.ts.
+CREATE TABLE IF NOT EXISTS ticket_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ticket_id TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	type TEXT NOT NULL,
+	from_status TEXT NOT NULL,
+	to_status TEXT NOT NULL,
+	-- Set on drafted and redrafted.
+	judgement_id INTEGER REFERENCES judgements (id),
+	-- What I wrote: the text I pressed send on, or my replies found in Slack.
+	texts_json TEXT
+);
+CREATE INDEX IF NOT EXISTS ticket_events_ticket ON ticket_events (ticket_id, id);
+
 -- The parsed claude output behind a run, for explaining it later. Holds message text, so only the latest few stay.
 CREATE TABLE IF NOT EXISTS sync_run_raw (
 	run_id INTEGER PRIMARY KEY REFERENCES sync_runs (id),
@@ -151,7 +183,9 @@ export function openDb(path: string): Db {
 	return db;
 }
 
+// Inside another tx, fn is part of that one.
 export function tx<T>(db: Db, fn: () => T): T {
+	if (db.isTransaction) return fn();
 	db.exec("BEGIN IMMEDIATE");
 	try {
 		const out = fn();

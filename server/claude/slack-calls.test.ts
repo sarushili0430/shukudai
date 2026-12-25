@@ -49,7 +49,7 @@ describe("collectPlan", () => {
 				expect.objectContaining({ channelId: "D1", channelKind: "dm", channelName: "alice (Alice A)", threadTs: null, text: "", isBot: true }),
 				expect.objectContaining({ channelId: "C2", channelKind: "group_dm", channelName: "alice, bob, Jr.", text: " 字下げ" }),
 			],
-			myMessages: [{ channelId: "CDEV", ts: "113.000001", threadTs: "110.000001" }],
+			myMessages: [{ channelId: "CDEV", ts: "113.000001", threadTs: "110.000001", text: "返事" }],
 		});
 	});
 

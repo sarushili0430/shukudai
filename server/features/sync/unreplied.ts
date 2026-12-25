@@ -58,8 +58,15 @@ export function answers(t: Located, mine: MyMessage): boolean {
 	return mine.threadTs !== null && compareTs(mine.threadTs, root) === 0;
 }
 
-export const answeredTickets = <T extends Located & { id: TicketId }>(tickets: readonly T[], mine: readonly MyMessage[]) =>
-	tickets.filter((t) => mine.some((m) => answers(t, m)));
+// The live tickets I answered, each with what I wrote, oldest first. The search and a followed thread may both hold a message.
+export function answeredTickets(tickets: readonly (Located & { id: TicketId })[], mine: readonly MyMessage[]): Map<TicketId, string[]> {
+	const out = new Map<TicketId, string[]>();
+	for (const t of tickets) {
+		const byTs = new Map(mine.filter((m) => answers(t, m)).map((m) => [m.ts, m]));
+		if (byTs.size > 0) out.set(t.id, [...byTs.values()].sort((a, b) => compareTs(a.ts, b.ts)).map((m) => m.text));
+	}
+	return out;
+}
 
 // Slack matches "<!channel>" as the word channel, which also finds links with channel= in them.
 const BROADCAST = /<!(channel|here|everyone)(\|[^>]*)?>/;
@@ -151,7 +158,7 @@ export function threadsToFollow(live: readonly Ticket[], me: UserId): Conversati
 // A followed thread may show my reply before the search has indexed it.
 export const myMessagesIn = (reads: readonly ConversationRead[], me: UserId): MyMessage[] =>
 	reads.flatMap((r) =>
-		r.messages.filter((m) => m.userId === me).map((m) => ({ channelId: r.channelId, ts: m.ts, threadTs: r.threadTs })),
+		r.messages.filter((m) => m.userId === me).map((m) => ({ channelId: r.channelId, ts: m.ts, threadTs: r.threadTs, text: m.text })),
 	);
 
 export function followMerges(

@@ -54,7 +54,8 @@ const { execSync } = require("node:child_process");
 const { writeFileSync } = require("node:fs");
 const data = ${JSON.stringify(data)};
 const args = process.argv.slice(2);
-const hooks = JSON.parse(args[args.indexOf("--settings") + 1]).hooks;
+const settings = args.indexOf("--settings");
+const hooks = settings < 0 ? {} : JSON.parse(args[settings + 1]).hooks;
 const hook = (event, tool_name, tool_input, tool_response) => {
 	if (!hooks[event]) return null;
 	const input = JSON.stringify({ hook_event_name: event, tool_name, tool_input, tool_response });
@@ -159,6 +160,28 @@ describe("createClaudeRunner research", () => {
 				],
 				searched: ["slack", "notion"],
 			});
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 30_000);
+});
+
+describe("createClaudeRunner draft", () => {
+	it("names the model and the prompt behind the drafts, whatever the input, and notices a changed style", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
+		try {
+			const bin = join(dir, "claude");
+			writeFileSync(bin, fakeClaude({ calls: [], structured: { drafts: [] }, decisions: join(dir, "decisions.json") }), { mode: 0o755 });
+			writeFileSync(join(dir, "draft.md"), "{{STYLE}} {{INPUT_JSON}}");
+			writeFileSync(join(dir, "style.md"), "です・ます調");
+			const runner = createClaudeRunner({ bin, cwd: dir, promptsDir: dir, models: { collect: "m", draft: "writer", research: "m", send: "m" }, timeoutMs: 30_000 });
+			const draftedBy = async (today: string) => (await runner.draft({ myUserId: parseUserId("UME"), today, tickets: [] })).by;
+
+			const first = await draftedBy("2026-12-20");
+			expect(first).toEqual({ model: "writer", promptHash: expect.stringMatching(/^[0-9a-f]{12}$/) });
+			expect(await draftedBy("2026-12-21")).toEqual(first);
+			writeFileSync(join(dir, "style.md"), "くだけた調子");
+			expect((await draftedBy("2026-12-20")).promptHash).not.toBe(first.promptHash);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

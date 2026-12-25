@@ -13,6 +13,7 @@
     "dev:web": "vite --config web/vite.config.ts",
     "sync:once": "node server/features/sync/sync-once.ts",
     "sync:report": "node server/features/sync/sync-report.ts",
+    "history:report": "node server/features/tickets/history-report.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "fallow dead-code && fallow dupes && fallow architecture"

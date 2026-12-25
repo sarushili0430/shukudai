@@ -89,8 +89,8 @@ type SearchHit = {
 	isBot: boolean;
 };
 
-// from:<@me> の検索結果 1 件。どの会話に返信したかが分かればよい
-type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
+// from:<@me> の検索結果 1 件。どの会話に、何と返信したか
+type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null; text: string };
 
 type CollectResult =
 	| { ok: true; myUserId: UserId; hits: SearchHit[]; myMessages: MyMessage[] }
@@ -165,9 +165,22 @@ collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> 
 片付いたもの（チケットの `not_needed`、`sent`、`dismissed`、`auto_done` と、ToDo の `done`）は、最後に変わった時刻（`updated_at`）から数えて自動で消える。手で片付ける操作はない。
 
 - 7 日で一覧から外す。`GET /api/tickets` と `GET /api/todos` が返さなくなるだけで、行は残る。
-- 30 日で、チケットの行を本文ごと消す（`forgetOldTickets`）。sync のはじめに行う。`needs_redraft` の立った `not_needed` は、仕分け直しで `open` になるかもしれないので残す。
-- 消すときに、trigger と `context` の全発言の `(channel_id, ts)` を `seen_messages` に移す。同じトランザクションで行う。`existingTickets` はこの表も見るので、どれだけ古い期間を検索し直しても `already_ticket` になり、消したチケットは復活しない。本文は残さない。同じスレッドに来た新しい発言は、新しいチケットになる。
+- 30 日で、チケットの行を消す（`forgetOldTickets`）。評価用の記録（下の「判断の記録」）は残る。sync のはじめに行う。`needs_redraft` の立った `not_needed` は、仕分け直しで `open` になるかもしれないので残す。
+- 消すときに、trigger と `context` の全発言の `(channel_id, ts)` を `seen_messages` に移す。同じトランザクションで行う。`existingTickets` はこの表も見るので、どれだけ古い期間を検索し直しても `already_ticket` になり、消したチケットは復活しない。`seen_messages` に本文は入れない。同じスレッドに来た新しい発言は、新しいチケットになる。
 - ToDo の行は消さない。元のデータがほかになく、1 行も小さいため。
+
+### 判断の記録（`judgements` と `ticket_events` テーブル、`server/features/tickets/history.ts`）
+
+仕分けと返信案が役に立ったかを後から評価するために、AI が言ったことと自分がしたことを別々に残す。`tickets` は今の状態だけを持ち、返信案を直すと AI の元の案が消えるため。
+
+- 2 つの表は追記だけで、書き換えも削除もしない。期限もない。正解かどうかは保存せず、読むときに `readHistory` が決める。解釈を後から変えられるようにするため。
+- `judgements` は draft の答え 1 件。渡した入力のすべて（会話、`today`、自分の ID）、`kind`、`summary`、`draft`、`research`、モデル、プロンプトのハッシュ（`style.md` を埋めた `draft.md` の SHA-256 の先頭 12 桁）を持つ。同じ入力を別のプロンプトで試せる。自分の文面を残して AI の案を使わなかった見直しは `draft_used` が 0。
+- `ticket_events` は状態遷移 1 回。`applyEvent` が、チケットの書き換えと同じトランザクションで書く。`texts_json` には、送信を押したときの文面か、Slack で直接書いた返信（その同期で見つかった分を古い順）を入れる。
+- Slack で直接書いた文面を残すのは、チケットになった会話への返信だけ。DM では、依頼の後の関係ない発言が混ざることがある。
+- 返信案の途中の自動保存は記録しない。送った文面と、最後に使われた AI の案を比べれば、直したかどうかが分かる。
+- 画面には出さない。どの API もこの 2 つの表を読まない（`history.test.ts` が確かめる）。
+- 「不要に分類」のまま放っておかれたチケットは、正解に数えない。見ていないだけかもしれないため。
+- `pnpm history:report` は、返信案を直さずに送れた割合と、チケットの結末ごとの件数を出す。本文は表示しない。記録を始める前のチケットは数えない。
 
 ### ToDo（`todos` テーブル）
 
@@ -328,7 +341,7 @@ server/retention.ts         片付いたものを一覧と DB に残す日数
 server/day.ts               その日の日付（この Mac の時刻）と、平日かどうか
 server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）,
                             slack-calls.ts（Slack の呼び出しの組み立てと、最後まで読めたかの判定）, slack-text.ts（ツール出力の読み取り）
-server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
+server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, history.ts（判断の記録と集計）, history-report.ts, routes.ts
 server/features/send/       send.ts（check と post）, routes.ts
 server/features/sync/       sync.ts, collect.ts, catch-up.ts, filing.ts（候補の会話を読んでチケットにする）, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
                             routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts

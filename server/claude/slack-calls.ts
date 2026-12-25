@@ -134,7 +134,7 @@ export function collectPlan(range: SearchRange): SlackPlan<CollectResult> {
 			orFailure(() => {
 				const me = myIdIn([s.mentions, s.mine], made);
 				const hits = (call: SlackCall) => readAll(call, made, (r) => parseSearchPage(r, me));
-				const myMessages = hits(s.mine).map(({ channelId, ts, threadTs }) => ({ channelId, ts, threadTs }));
+				const myMessages = hits(s.mine).map(({ channelId, ts, threadTs, text }) => ({ channelId, ts, threadTs, text }));
 				return { ok: true, myUserId: me, hits: [...hits(s.mentions), ...hits(s.dms)], myMessages };
 			}),
 	};

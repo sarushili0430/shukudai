@@ -11,7 +11,7 @@ const EVENTS: Record<string, TicketEvent> = {
 	"redrafted(reply)": { type: "redrafted", kind: "reply", summary: "s", draft: "d", research: null, keepDraft: false, keepOpen: false, keepResearch: false },
 	"redrafted(none)": { type: "redrafted", kind: "none", summary: "s", draft: "", research: null, keepDraft: false, keepOpen: false, keepResearch: false },
 	"redrafted(none, keepOpen)": { type: "redrafted", kind: "none", summary: "s", draft: "", research: null, keepDraft: true, keepOpen: true, keepResearch: false },
-	replied_in_slack: { type: "replied_in_slack" },
+	replied_in_slack: { type: "replied_in_slack", texts: ["返信しました"] },
 	snooze: { type: "snooze", until: 1 },
 	snooze_expired: { type: "snooze_expired" },
 	dismiss: { type: "dismiss" },

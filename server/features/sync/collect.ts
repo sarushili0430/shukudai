@@ -73,7 +73,8 @@ export async function collect(db: Db, runner: ClaudeRunner, window: SearchWindow
 	if (channels.myUserId !== me) return { ok: false, error: `searched as ${me} and as ${channels.myUserId}`, ...totals() };
 	const mine = [...found.myMessages, ...myMessagesIn(followed, me)];
 	const { claimed } = existingTickets(db);
-	const answered = new Set(answeredTickets(ticketsWithStatus(db, SYNC_OWNED), mine).map((t) => t.id));
+	const replies = answeredTickets(ticketsWithStatus(db, SYNC_OWNED), mine);
+	const answered = new Set(replies.keys());
 	const filing = await planFiling(db, runner, { hits: [...found.hits, ...channelHits(channels)], me, mine, answered });
 	if (filing.threads) trace.threads = measure("threads", filing.threads);
 	if (!filing.ok) return { ok: false, error: filing.error, ...totals() };
@@ -84,7 +85,7 @@ export async function collect(db: Db, runner: ClaudeRunner, window: SearchWindow
 		const at = now();
 		const ticketsCreated = createTickets(db, filing.planned, at);
 		let autoDone = 0;
-		for (const id of answered) if (applyEvent(db, id, { type: "replied_in_slack" }, at).ok) autoDone++;
+		for (const [id, texts] of replies) if (applyEvent(db, id, { type: "replied_in_slack", texts }, at).ok) autoDone++;
 		addToTickets(db, [...filing.merges, ...followMerges(followed, me, claimed, answered)], at);
 		return { ok: true as const, myUserId: me, fates, ticketsCreated, autoDone, ...totals() };
 	});
