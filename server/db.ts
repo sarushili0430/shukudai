@@ -45,6 +45,24 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status);
 
+-- What the draft step wrote, one row each time it judged a ticket, and what I sent or overrode. Never updated by an edit, and
+-- not deleted with the ticket, so ticket_id may point to nothing. See features/tickets/draft-log.ts.
+CREATE TABLE IF NOT EXISTS ai_drafts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ticket_id TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN (${sqlList(TICKET_KINDS)})),
+	draft TEXT,
+	shown INTEGER NOT NULL DEFAULT 1,
+	created_at INTEGER NOT NULL,
+	submitted_text TEXT,
+	sent_text TEXT,
+	sent_at INTEGER,
+	kind_override TEXT CHECK (kind_override IN ('dismiss', 'reopen')),
+	overridden_at INTEGER,
+	CHECK ((kind_override IS NULL) = (overridden_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS ai_drafts_ticket ON ai_drafts (ticket_id);
+
 -- Messages whose ticket was forgotten: only where and when, never text. Keeps any later search from filing them again.
 CREATE TABLE IF NOT EXISTS seen_messages (
 	channel_id TEXT NOT NULL,
@@ -141,6 +159,16 @@ function addMissingColumns(db: Db): void {
 // Indexes over added columns, so they come after those columns exist.
 const LATE_INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS todos_routine_day ON todos (routine_id, routine_day);";
 
+// Tickets judged before ai_drafts existed. The AI's text survives only where nobody wrote over it; elsewhere it stays NULL
+// rather than pass my text off as the AI's. Every ticket judged since then has a row, so running this again adds nothing.
+const FILL_AI_DRAFTS = `
+INSERT INTO ai_drafts (ticket_id, kind, draft, created_at, submitted_text, sent_text, sent_at, kind_override, overridden_at)
+SELECT id, kind, CASE WHEN draft_author = 'ai' OR (draft_author IS NULL AND draft = '') THEN draft END, created_at,
+	iif(status = 'sent', draft, NULL), sent_text, iif(status = 'sent', updated_at, NULL),
+	iif(status = 'dismissed' AND kind = 'reply', 'dismiss', NULL), iif(status = 'dismissed' AND kind = 'reply', updated_at, NULL)
+FROM tickets WHERE kind IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_drafts WHERE ticket_id = tickets.id)
+ORDER BY created_at`;
+
 export function openDb(path: string): Db {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
@@ -148,10 +176,13 @@ export function openDb(path: string): Db {
 	db.exec(SCHEMA);
 	addMissingColumns(db);
 	db.exec(LATE_INDEXES);
+	db.exec(FILL_AI_DRAFTS);
 	return db;
 }
 
+// Inside another tx, joins it.
 export function tx<T>(db: Db, fn: () => T): T {
+	if (db.isTransaction) return fn();
 	db.exec("BEGIN IMMEDIATE");
 	try {
 		const out = fn();

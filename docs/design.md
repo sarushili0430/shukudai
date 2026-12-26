@@ -167,7 +167,26 @@ collect-channels の 3 つの検索は、`<!channel>`、`<!here>`、`with:<@me> 
 - 7 日で一覧から外す。`GET /api/tickets` と `GET /api/todos` が返さなくなるだけで、行は残る。
 - 30 日で、チケットの行を本文ごと消す（`forgetOldTickets`）。sync のはじめに行う。`needs_redraft` の立った `not_needed` は、仕分け直しで `open` になるかもしれないので残す。
 - 消すときに、trigger と `context` の全発言の `(channel_id, ts)` を `seen_messages` に移す。同じトランザクションで行う。`existingTickets` はこの表も見るので、どれだけ古い期間を検索し直しても `already_ticket` になり、消したチケットは復活しない。本文は残さない。同じスレッドに来た新しい発言は、新しいチケットになる。
+- AI の案と自分の直しの記録（下の `ai_drafts`）は、チケットを消しても残す。
 - ToDo の行は消さない。元のデータがほかになく、1 行も小さいため。
+
+### AI の案と自分の直し（`ai_drafts` テーブル、`server/features/tickets/draft-log.ts`）
+
+`tickets.draft` は、編集、作り直し、送信で上書きされる。AI の元の案と自分の直しを後から比べられるように、draft がチケットを仕分けるたびに 1 行を足し、AI の書いた部分は二度と書き換えない。`listAiDrafts` が古い順に返す。
+
+| 列 | 内容 |
+|---|---|
+| `id`, `ticket_id`, `created_at` | どのチケットの、いつの案か。チケットは 30 日で消えるので、`ticket_id` の先がないことがある |
+| `kind`, `draft` | AI の仕分けと返信案。`draft` の `NULL` は、この表を足す前に上書きされて分からないもの |
+| `shown` | 自分で編集した返信案を残したため（`keepDraft`）、画面に出なかった案は 0 |
+| `submitted_text`, `sent_text`, `sent_at` | 送信ボタンを押したときの文面、Slack に載った文面、その時刻。送信が成功したときだけ、画面に出ていた最後の案（`shown = 1`）の行に入れる |
+| `kind_override`, `overridden_at` | AI の仕分けを自分が覆した操作と、その時刻。最後の仕分けの行に入れる |
+
+- 自分の直しは `draft` と `submitted_text` の差で見る。`sent_text` は post の run が報告した文面で、Slack 側の違いも混ざるため。
+- 覆したとみなす操作は 2 つ。`none` のチケットを未対応に戻した（`reopen`）と、`reply` のチケットを「対応不要」にした（`dismiss`）。`action` の `dismiss` は「完了にする」なので数えない。取り消したら `NULL` に戻す。
+- 書き込みはチケットの状態遷移と同じトランザクションで行う（`applyEvent`）。編集の途中の文面は残さない。Slack で直接返信したチケット（`auto_done`）は、返信の文面を持たないので `sent_text` も空のまま。
+- チケットの行が 30 日で消えても、この表は消さない。直しの傾向は、件数がたまってから見るものだから。入るのは AI の案と自分の送った文面だけで、届いたメッセージの本文、要約、送り主、チャンネルは入れない。ただし、案や返信に引用された語句は残る。
+- 前からある DB では、次の起動で表を作り、仕分け済みのチケットから 1 行ずつ埋める。AI の案は、`draft_author` が `ai` のもの（と空の案）だけを写す。自分で編集したものと作成元の分からないものは `NULL` にし、自分の文面を AI の案として記録しない。`created_at` はチケットの作成時刻で代える。`dismissed` の `reply` は覆した操作として入れるが、`none` から戻した操作は状態から確かめられないので入れない。
 
 ### ToDo（`todos` テーブル）
 
@@ -328,7 +347,8 @@ server/retention.ts         片付いたものを一覧と DB に残す日数
 server/day.ts               その日の日付（この Mac の時刻）と、平日かどうか
 server/claude/              runner.ts, fake.ts, fixtures.ts, schemas.ts（zod と run の結果の型）,
                             slack-calls.ts（Slack の呼び出しの組み立てと、最後まで読めたかの判定）, slack-text.ts（ツール出力の読み取り）
-server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）, routes.ts
+server/features/tickets/    ticket.ts（チケットの型と状態遷移）, store.ts（SQL）,
+                            draft-log.ts（AI の案と自分の直しの記録）, routes.ts
 server/features/send/       send.ts（check と post）, routes.ts
 server/features/sync/       sync.ts, collect.ts, catch-up.ts, filing.ts（候補の会話を読んでチケットにする）, draft.ts, unreplied.ts, window.ts, runs.ts（sync_runs の SQL）,
                             routes.ts（/api/status と /api/sync）, report.ts, sync-once.ts, sync-report.ts

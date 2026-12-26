@@ -2,6 +2,7 @@ import type { SQLInputValue } from "node:sqlite";
 import { numOrNull, sqlList, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
 import { keptSince, listedSince } from "../../retention.ts";
 import { parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage } from "../../slack.ts";
+import { logDraftEvent } from "./draft-log.ts";
 import {
 	CLAIMS_CONVERSATION,
 	DRAFT_EDITABLE,
@@ -179,7 +180,12 @@ export type ApplyResult =
 	| { ok: false; reason: "not_found" | "rejected" | "conflict" | "claimed" };
 
 // Compare-and-set: the UPDATE only lands if the status is still the one the transition was computed from.
+// The ticket and the log of what the AI wrote for it change together.
 export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number): ApplyResult {
+	return tx(db, () => applyInTx(db, id, event, now));
+}
+
+function applyInTx(db: Db, id: TicketId, event: TicketEvent, now: number): ApplyResult {
 	const current = getTicket(db, id);
 	if (!current) return { ok: false, reason: "not_found" };
 	const patch = transition(current.status, event);
@@ -198,6 +204,7 @@ export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number
 		.prepare(`UPDATE tickets SET ${sets}, updated_at = ? WHERE id = ? AND status = ?`)
 		.run(...values, now, id, current.status);
 	if (res.changes !== 1) return { ok: false, reason: "conflict" };
+	logDraftEvent(db, current, event, now);
 	return { ok: true, ticket: getTicket(db, id)! };
 }
 
