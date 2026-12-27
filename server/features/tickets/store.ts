@@ -1,8 +1,8 @@
 import type { SQLInputValue } from "node:sqlite";
 import { numOrNull, sqlList, str, strOrNull, tx, type Db, type Row } from "../../db.ts";
-import { recordEvent, type JudgementSource } from "./history.ts";
 import { keptSince, listedSince } from "../../retention.ts";
 import { parseChannelId, parseSlackTs, parseUserId, tsToMs, type SlackMessage } from "../../slack.ts";
+import { logDraftEvent, type DraftSource } from "./draft-log.ts";
 import {
 	CLAIMS_CONVERSATION,
 	DRAFT_EDITABLE,
@@ -180,12 +180,12 @@ export type ApplyResult =
 	| { ok: false; reason: "not_found" | "rejected" | "conflict" | "claimed" };
 
 // Compare-and-set: the UPDATE only lands if the status is still the one the transition was computed from.
-// A transition and its row in ticket_events land together. source says where a drafted or redrafted event came from.
-export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number, source: JudgementSource | null = null): ApplyResult {
+// The ticket and the log of what the AI wrote for it change together. source says where a drafted or redrafted event came from.
+export function applyEvent(db: Db, id: TicketId, event: TicketEvent, now: number, source: DraftSource | null = null): ApplyResult {
 	return tx(db, () => applyInTx(db, id, event, now, source));
 }
 
-function applyInTx(db: Db, id: TicketId, event: TicketEvent, now: number, source: JudgementSource | null): ApplyResult {
+function applyInTx(db: Db, id: TicketId, event: TicketEvent, now: number, source: DraftSource | null): ApplyResult {
 	const current = getTicket(db, id);
 	if (!current) return { ok: false, reason: "not_found" };
 	const patch = transition(current.status, event);
@@ -204,7 +204,7 @@ function applyInTx(db: Db, id: TicketId, event: TicketEvent, now: number, source
 		.prepare(`UPDATE tickets SET ${sets}, updated_at = ? WHERE id = ? AND status = ?`)
 		.run(...values, now, id, current.status);
 	if (res.changes !== 1) return { ok: false, reason: "conflict" };
-	recordEvent(db, { ticketId: id, event, from: current.status, to: patch.status, at: now, source });
+	logDraftEvent(db, current, event, now, source);
 	return { ok: true, ticket: getTicket(db, id)! };
 }
 

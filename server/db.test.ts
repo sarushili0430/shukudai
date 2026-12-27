@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openDb } from "./db.ts";
+import { listAiDrafts } from "./features/tickets/draft-log.ts";
 import { getTicket, updateDraft } from "./features/tickets/store.ts";
 import { parseTicketId } from "./features/tickets/ticket.ts";
 import { insertTodo, listTodos } from "./features/todos/store.ts";
@@ -90,5 +91,42 @@ describe("openDb", () => {
 		expect(listTodos(db, 5)).toEqual([todo]);
 		expect(db.prepare("SELECT count(*) AS n FROM tickets").get()).toEqual({ n: 1 });
 		db.close();
+	});
+
+	it("fills ai_drafts from the tickets of a database made before it, without passing my text off as the AI's", () => {
+		const path = tempPath();
+		const old = openDb(path);
+		old.exec("DROP TABLE ai_drafts");
+		const add = old.prepare(
+			`INSERT INTO tickets (id, channel_id, channel_name, channel_kind, trigger_ts, permalink, author_id, author_name,
+				received_at, context_json, kind, draft, draft_author, status, sent_text, sent_ts, created_at, updated_at)
+				VALUES (?, 'C1', 'dev', 'channel', ?, 'https://x', 'U1', 'a', 1, '[]', ?, ?, ?, ?, ?, ?, ?, 100)`,
+		);
+		const id = (n: number) => parseTicketId(`00000000-0000-4000-8000-00000000000${n}`);
+		const ticket = (n: number, kind: string | null, draft: string | null, author: string | null, status: string, sent: string | null = null) =>
+			add.run(id(n), `${n}.0`, kind, draft, author, status, sent, sent && "9.0", n);
+		ticket(1, "reply", "AIの案", "ai", "open");
+		ticket(2, "reply", "直した案", "user", "sent", "直した案");
+		ticket(3, "reply", "作成元が不明の案", null, "open");
+		ticket(4, "none", "", null, "not_needed");
+		ticket(5, "reply", "AIの案", "ai", "dismissed");
+		ticket(6, null, null, null, "drafting");
+		old.close();
+
+		const db = openDb(path);
+		const filled = listAiDrafts(db);
+		expect(filled.map((d) => [d.ticketId, d.draft, d.sentText, d.kindOverride])).toEqual([
+			[id(1), "AIの案", null, null],
+			[id(2), null, "直した案", null],
+			[id(3), null, null, null],
+			[id(4), "", null, null],
+			[id(5), "AIの案", null, "dismiss"],
+		]);
+		expect(filled[1]).toMatchObject({ submittedText: "直した案", sentAt: 100 });
+		db.close();
+
+		const again = openDb(path);
+		expect(listAiDrafts(again)).toEqual(filled);
+		again.close();
 	});
 });

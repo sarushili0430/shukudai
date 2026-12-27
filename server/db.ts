@@ -45,6 +45,30 @@ CREATE TABLE IF NOT EXISTS tickets (
 );
 CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status);
 
+-- What the draft step wrote, one row each time it judged a ticket, and what I sent or overrode. Never updated by an edit, and
+-- not deleted with the ticket, so ticket_id may point to nothing. Holds the messages the AI was given: for evaluation only, no
+-- route reads it. See features/tickets/draft-log.ts.
+CREATE TABLE IF NOT EXISTS ai_drafts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	ticket_id TEXT NOT NULL,
+	kind TEXT NOT NULL CHECK (kind IN (${sqlList(TICKET_KINDS)})),
+	draft TEXT,
+	shown INTEGER NOT NULL DEFAULT 1,
+	created_at INTEGER NOT NULL,
+	submitted_text TEXT,
+	sent_text TEXT,
+	sent_at INTEGER,
+	kind_override TEXT CHECK (kind_override IN ('dismiss', 'reopen')),
+	overridden_at INTEGER,
+	input_json TEXT,
+	model TEXT,
+	prompt_hash TEXT,
+	reply_texts_json TEXT,
+	replied_at INTEGER,
+	CHECK ((kind_override IS NULL) = (overridden_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS ai_drafts_ticket ON ai_drafts (ticket_id);
+
 -- Messages whose ticket was forgotten: only where and when, never text. Keeps any later search from filing them again.
 CREATE TABLE IF NOT EXISTS seen_messages (
 	channel_id TEXT NOT NULL,
@@ -109,38 +133,6 @@ CREATE TABLE IF NOT EXISTS broadcast_days (
 	error TEXT
 );
 
--- What the draft step said about a ticket, one row per answer, with everything it was given. Unlike the ticket, a row is
--- never overwritten or deleted, so it can be judged later. Only for evaluation: no route reads this table or the next.
-CREATE TABLE IF NOT EXISTS judgements (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	ticket_id TEXT NOT NULL,
-	at INTEGER NOT NULL,
-	input_json TEXT NOT NULL,
-	kind TEXT NOT NULL CHECK (kind IN (${sqlList(TICKET_KINDS)})),
-	summary TEXT NOT NULL,
-	draft TEXT NOT NULL,
-	research TEXT,
-	-- 0 when the ticket kept the text I had written instead of this draft.
-	draft_used INTEGER NOT NULL,
-	model TEXT NOT NULL,
-	prompt_hash TEXT NOT NULL
-);
-
--- What then happened to the ticket, one row per transition. What it says about a judgement is decided in history.ts.
-CREATE TABLE IF NOT EXISTS ticket_events (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	ticket_id TEXT NOT NULL,
-	at INTEGER NOT NULL,
-	type TEXT NOT NULL,
-	from_status TEXT NOT NULL,
-	to_status TEXT NOT NULL,
-	-- Set on drafted and redrafted.
-	judgement_id INTEGER REFERENCES judgements (id),
-	-- What I wrote: the text I pressed send on, or my replies found in Slack.
-	texts_json TEXT
-);
-CREATE INDEX IF NOT EXISTS ticket_events_ticket ON ticket_events (ticket_id, id);
-
 -- The parsed claude output behind a run, for explaining it later. Holds message text, so only the latest few stay.
 CREATE TABLE IF NOT EXISTS sync_run_raw (
 	run_id INTEGER PRIMARY KEY REFERENCES sync_runs (id),
@@ -153,6 +145,11 @@ const ADDED_COLUMNS = [
 	["tickets", "draft_author", DRAFT_AUTHOR],
 	["tickets", "research_json", "TEXT"],
 	["tickets", "needs_redraft", "INTEGER NOT NULL DEFAULT 0"],
+	["ai_drafts", "input_json", "TEXT"],
+	["ai_drafts", "model", "TEXT"],
+	["ai_drafts", "prompt_hash", "TEXT"],
+	["ai_drafts", "reply_texts_json", "TEXT"],
+	["ai_drafts", "replied_at", "INTEGER"],
 	["todos", "routine_id", "TEXT"],
 	["todos", "routine_day", "TEXT"],
 	["todos", "deleted_at", "INTEGER"],
@@ -173,6 +170,16 @@ function addMissingColumns(db: Db): void {
 // Indexes over added columns, so they come after those columns exist.
 const LATE_INDEXES = "CREATE UNIQUE INDEX IF NOT EXISTS todos_routine_day ON todos (routine_id, routine_day);";
 
+// Tickets judged before ai_drafts existed. The AI's text survives only where nobody wrote over it; elsewhere it stays NULL
+// rather than pass my text off as the AI's. Every ticket judged since then has a row, so running this again adds nothing.
+const FILL_AI_DRAFTS = `
+INSERT INTO ai_drafts (ticket_id, kind, draft, created_at, submitted_text, sent_text, sent_at, kind_override, overridden_at)
+SELECT id, kind, CASE WHEN draft_author = 'ai' OR (draft_author IS NULL AND draft = '') THEN draft END, created_at,
+	iif(status = 'sent', draft, NULL), sent_text, iif(status = 'sent', updated_at, NULL),
+	iif(status = 'dismissed' AND kind = 'reply', 'dismiss', NULL), iif(status = 'dismissed' AND kind = 'reply', updated_at, NULL)
+FROM tickets WHERE kind IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai_drafts WHERE ticket_id = tickets.id)
+ORDER BY created_at`;
+
 export function openDb(path: string): Db {
 	if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
 	const db = new DatabaseSync(path);
@@ -180,10 +187,11 @@ export function openDb(path: string): Db {
 	db.exec(SCHEMA);
 	addMissingColumns(db);
 	db.exec(LATE_INDEXES);
+	db.exec(FILL_AI_DRAFTS);
 	return db;
 }
 
-// Inside another tx, fn is part of that one.
+// Inside another tx, joins it.
 export function tx<T>(db: Db, fn: () => T): T {
 	if (db.isTransaction) return fn();
 	db.exec("BEGIN IMMEDIATE");
