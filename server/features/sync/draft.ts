@@ -16,32 +16,29 @@ export async function draftPending(db: Db, runner: ClaudeRunner, me: UserId, now
 	const out: DraftSummary = { drafted: 0, cost: 0, ms: 0, error: null };
 	for (let i = 0; i < pending.length; i += CHUNK) {
 		const chunk = pending.slice(i, i + CHUNK);
-		const run = await runner.draft({
-			myUserId: me,
-			today: dayOf(now()),
-			tickets: chunk.map((t) => ({
-				ticketId: t.id,
-				channelName: t.channelName,
-				channelKind: t.channelKind,
-				authorName: t.authorName,
-				triggerTs: t.triggerTs,
-				context: t.context,
-			})),
-		});
+		const asked = { myUserId: me, today: dayOf(now()) };
+		const inputs = new Map(
+			chunk.map(({ id, channelName, channelKind, authorName, triggerTs, context }) => [
+				id,
+				{ ticketId: id, channelName, channelKind, authorName, triggerTs, context },
+			]),
+		);
+		const run = await runner.draft({ ...asked, tickets: [...inputs.values()] });
 		out.cost += run.costUsd;
 		out.ms += run.durationMs;
 		if (!run.result.ok) {
 			out.error = run.result.error;
 			continue;
 		}
-		const ids = new Set(chunk.map((t) => t.id));
 		for (const d of run.result.drafts) {
-			if (!ids.has(d.ticketId)) continue;
+			const input = inputs.get(d.ticketId);
+			if (!input) continue;
 			// Read again: the user may have edited, reopened or closed it during the run.
 			const ticket = getTicket(db, d.ticketId);
 			if (!ticket) continue;
 			const { kind, summary, draft, research } = d;
-			if (applyEvent(db, ticket.id, draftEvent(ticket, { kind, summary, draft, research }), now()).ok) out.drafted++;
+			const source = { input: { ...asked, ticket: input }, ...run.by };
+			if (applyEvent(db, ticket.id, draftEvent(ticket, { kind, summary, draft, research }), now(), source).ok) out.drafted++;
 		}
 	}
 	return out;

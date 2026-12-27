@@ -128,7 +128,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 			const hits = found.filter((m) => channel(m.channelId).kind !== "channel" || m.mentionsMe === true).map(toHit);
 			const myMessages = found
 				.filter((m) => m.userId === slack.me)
-				.map(({ channelId, ts, threadTs }) => ({ channelId, ts, threadTs }));
+				.map(({ channelId, ts, threadTs, text }) => ({ channelId, ts, threadTs, text }));
 			return ran({ ok: true, myUserId: slack.me, hits, myMessages });
 		},
 
@@ -180,7 +180,7 @@ export function createFakeRunner(slack: FakeSlack, controls: Partial<FakeControl
 					research: hint?.research ?? null,
 				};
 			});
-			return ran({ ok: true, drafts });
+			return { ...ran({ ok: true as const, drafts }), by: { model: "fake", promptHash: "fake" } };
 		},
 
 		async research(input) {

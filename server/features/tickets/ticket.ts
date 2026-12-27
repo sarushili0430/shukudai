@@ -68,7 +68,8 @@ export type TicketEvent =
 	| ({ type: "drafted" } & DraftContent)
 	// The draft step looked again after the conversation moved on. The keep flags protect what the user did meanwhile.
 	| ({ type: "redrafted"; keepDraft: boolean; keepOpen: boolean; keepResearch: boolean } & DraftContent)
-	| { type: "replied_in_slack" }
+	// texts: my messages that answer it, oldest first.
+	| { type: "replied_in_slack"; texts: string[] }
 	| { type: "snooze"; until: number }
 	| { type: "snooze_expired" }
 	| { type: "dismiss" }

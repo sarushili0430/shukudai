@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { MINUTE, harness } from "../../testkit.ts";
+import { DM_ALICE, MINUTE, harness, testApp } from "../../testkit.ts";
 import { performSend, startSend } from "../send/send.ts";
 import { runSync } from "../sync/sync.ts";
-import { listAiDrafts } from "./draft-log.ts";
+import { draftReport, listAiDrafts } from "./draft-log.ts";
 import { applyEvent, updateDraft } from "./store.ts";
 import type { TicketKind } from "./ticket.ts";
 
@@ -15,7 +15,9 @@ async function judged(kind: TicketKind, draft: string) {
 	const { id } = h.all()[0]!;
 	return {
 		...h,
+		h,
 		id,
+		asked,
 		apply: (type: "dismiss" | "reopen") => applyEvent(h.db, id, { type }, h.now()),
 		send: async (text: string) => {
 			startSend(h.db, id, text, h.now());
@@ -86,6 +88,76 @@ describe("the AI's draft next to what I sent", () => {
 		await runSync(h.deps);
 		expect(h.all()).toEqual([]);
 		expect(listAiDrafts(h.db)).toMatchObject([{ ticketId: h.id, draft: "AIの案", sentText: "送る文面" }]);
+	});
+});
+
+describe("what the AI was given, and what I wrote in Slack instead", () => {
+	it("keeps the whole input with the model and the prompt", async () => {
+		const h = await judged("reply", "AIの案");
+		expect(listAiDrafts(h.db)[0]!.source).toMatchObject({
+			model: "fake",
+			promptHash: "fake",
+			input: { myUserId: "UME", today: "2026-12-18", ticket: { ticketId: h.id, triggerTs: h.asked.ts, context: [{ text: "<@UME> 明日どうしますか" }] } },
+		});
+	});
+
+	it("keeps my replies to the ticket, and nothing else I said", async () => {
+		const h = await judged("reply", "AIの案");
+		const thread = { channelId: h.asked.channelId, threadTs: h.asked.ts };
+		h.advance(MINUTE);
+		h.reply(thread, "15時で大丈夫です！");
+		h.reply(thread, "会議室も取り直しておきますね");
+		h.reply({ channelId: DM_ALICE, threadTs: null }, "宿題と関係のない発言");
+		h.advance(10 * MINUTE);
+		await runSync(h.deps);
+		expect(h.all()).toMatchObject([{ status: "auto_done" }]);
+		expect(listAiDrafts(h.db)).toMatchObject([
+			{ draft: "AIの案", submittedText: null, replyTexts: ["15時で大丈夫です！", "会議室も取り直しておきますね"], repliedAt: h.now() },
+		]);
+	});
+
+	it("never reaches the page, not even once the ticket is gone", async () => {
+		const h = await judged("reply", "AIの案");
+		await h.send("送る文面");
+		const { app } = testApp(h.h);
+		const served = async () => {
+			const paths = ["/api/tickets", "/api/todos", "/api/status"];
+			return (await Promise.all(paths.map(async (p) => (await app.request(`http://localhost${p}`)).text()))).join("\n");
+		};
+		expect(await served()).toContain("送る文面");
+		expect(await served()).not.toContain("AIの案");
+		h.advance(30 * DAY + 1);
+		await runSync(h.deps);
+		expect(await served()).not.toMatch(/送る文面|明日どうしますか/);
+		expect(listAiDrafts(h.db)[0]!.source!.input.ticket.context[0]!.text).toBe("<@UME> 明日どうしますか");
+	});
+});
+
+describe("draftReport", () => {
+	const line = (db: Parameters<typeof draftReport>[0], label: string) => draftReport(db).split("\n").find((l) => l.includes(label))?.trim();
+
+	it("tells an untouched draft from an edited one", async () => {
+		const asIs = await judged("reply", "AIの案");
+		await asIs.send("AIの案\n");
+		expect(line(asIs.db, "割合")).toBe("返信案を直さずに送れた割合: 100% (1/1)");
+		const edited = await judged("reply", "AIの案");
+		await edited.send("直した案");
+		expect(line(edited.db, "割合")).toBe("返信案を直さずに送れた割合: 0% (0/1)");
+	});
+
+	it("leaves a text written without a draft out of the rate, and counts a reply to a none apart", async () => {
+		const own = await judged("none", "");
+		own.apply("reopen");
+		await own.send("ありがとうございます");
+		expect(line(own.db, "割合")).toBe("返信案を直さずに送れた割合: -");
+		expect(line(own.db, "未対応に戻した")).toMatch(/^1 /);
+
+		const missed = await judged("none", "");
+		missed.reply({ channelId: missed.asked.channelId, threadTs: missed.asked.ts });
+		missed.advance(10 * MINUTE);
+		await runSync(missed.deps);
+		expect(line(missed.db, "不要に分類したが、Slackで返信")).toMatch(/^1 /);
+		expect(line(missed.db, "使わず")).toMatch(/^0 /);
 	});
 });
 

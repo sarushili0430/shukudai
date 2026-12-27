@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE INDEX IF NOT EXISTS tickets_status ON tickets (status);
 
 -- What the draft step wrote, one row each time it judged a ticket, and what I sent or overrode. Never updated by an edit, and
--- not deleted with the ticket, so ticket_id may point to nothing. See features/tickets/draft-log.ts.
+-- not deleted with the ticket, so ticket_id may point to nothing. Holds the messages the AI was given: for evaluation only, no
+-- route reads it. See features/tickets/draft-log.ts.
 CREATE TABLE IF NOT EXISTS ai_drafts (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	ticket_id TEXT NOT NULL,
@@ -59,6 +60,11 @@ CREATE TABLE IF NOT EXISTS ai_drafts (
 	sent_at INTEGER,
 	kind_override TEXT CHECK (kind_override IN ('dismiss', 'reopen')),
 	overridden_at INTEGER,
+	input_json TEXT,
+	model TEXT,
+	prompt_hash TEXT,
+	reply_texts_json TEXT,
+	replied_at INTEGER,
 	CHECK ((kind_override IS NULL) = (overridden_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS ai_drafts_ticket ON ai_drafts (ticket_id);
@@ -139,6 +145,11 @@ const ADDED_COLUMNS = [
 	["tickets", "draft_author", DRAFT_AUTHOR],
 	["tickets", "research_json", "TEXT"],
 	["tickets", "needs_redraft", "INTEGER NOT NULL DEFAULT 0"],
+	["ai_drafts", "input_json", "TEXT"],
+	["ai_drafts", "model", "TEXT"],
+	["ai_drafts", "prompt_hash", "TEXT"],
+	["ai_drafts", "reply_texts_json", "TEXT"],
+	["ai_drafts", "replied_at", "INTEGER"],
 	["todos", "routine_id", "TEXT"],
 	["todos", "routine_day", "TEXT"],
 	["todos", "deleted_at", "INTEGER"],

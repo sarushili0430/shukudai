@@ -45,6 +45,7 @@ const mine = (at: string, over: Partial<MyMessage> = {}): MyMessage => ({
 	channelId: C1,
 	ts: ts(at),
 	threadTs: ts("100.0"),
+	text: `reply ${at}`,
 	...over,
 });
 
@@ -90,8 +91,14 @@ describe("answers", () => {
 describe("answeredTickets", () => {
 	it("returns the live tickets one of my messages answers", () => {
 		const t = { id: T1, ...at(hit("101.0")) };
-		expect(answeredTickets([t], [mine("102.0")])).toEqual([t]);
-		expect(answeredTickets([t], [mine("100.9")])).toEqual([]);
+		expect([...answeredTickets([t], [mine("102.0")]).keys()]).toEqual([T1]);
+		expect([...answeredTickets([t], [mine("100.9")])]).toEqual([]);
+	});
+
+	it("gives what I wrote once each, oldest first, when the search and a followed thread overlap", () => {
+		const t = { id: T1, ...at(hit("101.0")) };
+		const found = answeredTickets([t], [mine("103.0"), mine("100.9"), mine("102.0"), mine("103.0")]);
+		expect(found.get(T1)).toEqual(["reply 102.0", "reply 103.0"]);
 	});
 });
 

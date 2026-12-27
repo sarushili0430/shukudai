@@ -38,8 +38,8 @@ export type SearchHit = {
 	isBot: boolean;
 };
 
-// One of my own messages, from the from:<@me> search. Enough to tell which conversations I answered.
-export type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null };
+// One of my own messages, from the from:<@me> search. Tells which conversations I answered, and with what.
+export type MyMessage = { channelId: ChannelId; ts: SlackTs; threadTs: SlackTs | null; text: string };
 
 export type CollectResult =
 	| { ok: true; myUserId: UserId; hits: SearchHit[]; myMessages: MyMessage[] }

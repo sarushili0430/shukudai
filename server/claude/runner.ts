@@ -1,5 +1,6 @@
 // The only place that spawns claude -p.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -64,6 +65,9 @@ export const NO_USAGE: Usage = { cacheWrite: 0, cacheRead: 0, input: 0, output: 
 
 export type Run<R> = { result: R; costUsd: number; durationMs: number; usage: Usage };
 
+// Which model and which prompt wrote the drafts. The hash covers draft.md with style.md in it, without the input.
+type DraftedBy = { model: string; promptHash: string };
+
 export interface ClaudeRunner {
 	// Three searches: mentions of me, my DMs and group DMs, and my own messages. Reads no conversation.
 	collect(input: SearchRange): Promise<Run<CollectResult>>;
@@ -74,7 +78,7 @@ export interface ClaudeRunner {
 	broadcasts(input: SearchRange): Promise<Run<BroadcastsResult>>;
 	// Reads the conversations of new candidates, or what is new in those of live tickets.
 	threads(input: ThreadsInput): Promise<Run<ThreadsResult>>;
-	draft(input: DraftInput): Promise<Run<DraftResult>>;
+	draft(input: DraftInput): Promise<Run<DraftResult> & { by: DraftedBy }>;
 	research(input: ResearchInput): Promise<Run<ResearchResult>>;
 	// Reads the reply conversation. Has no tool that writes.
 	check(input: CheckInput): Promise<Run<CheckResult>>;
@@ -211,7 +215,10 @@ function spawnClaude(opts: RealRunnerOptions, inv: Invocation): Promise<ClaudeOu
 
 function render(opts: RealRunnerOptions, name: string, vars: Record<string, string>): string {
 	// Read on every run so prompt edits apply without a restart.
-	let text = readFileSync(join(opts.promptsDir, `${name}.md`), "utf8");
+	return fill(readFileSync(join(opts.promptsDir, `${name}.md`), "utf8"), vars);
+}
+
+function fill(text: string, vars: Record<string, string>): string {
 	for (const [k, v] of Object.entries(vars)) text = text.replaceAll(`{{${k}}}`, v);
 	return text;
 }
@@ -263,21 +270,22 @@ export function createClaudeRunner(opts: RealRunnerOptions): ClaudeRunner {
 		collectChannels: (input) => callSlack(opts, SEARCH_TOOLS, channelsPlan(input)),
 		broadcasts: (input) => callSlack(opts, SEARCH_TOOLS, broadcastsPlan(input)),
 		threads: (input) => callSlack(opts, READ_TOOLS, threadsPlan(input)),
-		draft: (input) =>
-			run(
+		draft: async (input) => {
+			const template = render(opts, "draft", { STYLE: readFileSync(join(opts.promptsDir, "style.md"), "utf8") });
+			const model = opts.models.draft;
+			const out = await run(
 				opts,
 				{
-					prompt: render(opts, "draft", {
-						STYLE: readFileSync(join(opts.promptsDir, "style.md"), "utf8"),
-						INPUT_JSON: json(input),
-					}),
-					model: opts.models.draft,
+					prompt: fill(template, { INPUT_JSON: json(input) }),
+					model,
 					schema: DRAFT_JSON_SCHEMA,
 					allowedTools: [],
 					noMcp: true,
 				},
 				parseDraft,
-			),
+			);
+			return { ...out, by: { model, promptHash: createHash("sha256").update(template).digest("hex").slice(0, 12) } };
+		},
 		research: (input) =>
 			withHookLogs(async (logs) => {
 				const out = await run(
